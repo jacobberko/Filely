@@ -58,6 +58,18 @@ enum PickerIntegrationError: LocalizedError {
 /// No context is written to disk or sent to a service.
 @MainActor
 final class PickerMonitor {
+    var onConfirmedAttachment: (([AttachmentTrial.Entry]) -> Bool)?
+    var isTrackingAttachments = true {
+        didSet { if !isTrackingAttachments { attachmentObserver = AttachmentObserver() } }
+    }
+    private var attachmentObserver = AttachmentObserver()
+    private var unsavedEvents: [AttachmentTrial.Entry] = []
+
+    func suggestionsShown(in pickerID: String, usedPretrained: Bool) {
+        guard isTrackingAttachments else { return }
+        attachmentObserver.suggestionsShown(in: pickerID, usedPretrained: usedPretrained, now: ProcessInfo.processInfo.systemUptime)
+    }
+
     var onContext: ((CapturedContext?) -> Void)?
     var onPicker: ((PickerSession?) -> Void)?
     var onStatus: ((String) -> Void)?
@@ -104,6 +116,7 @@ final class PickerMonitor {
         timer = nil
         pollInFlight = false
         worker.reset()
+        attachmentObserver = AttachmentObserver()
         lastContextText = nil
         lastSession = nil
         onContext?(nil)
@@ -135,6 +148,7 @@ final class PickerMonitor {
             return
         }
         selectionInFlight = true
+        if isTrackingAttachments { attachmentObserver.suggestionAttempted(in: session.id, name: fileURL.lastPathComponent) }
         app.activate()
         beginSelectionWhenForeground(fileURL: fileURL, session: session, requestGeneration: generation, attempt: 0, completion: completion)
     }
@@ -161,6 +175,9 @@ final class PickerMonitor {
                 DispatchQueue.main.async {
                     guard let self else { return }
                     self.selectionInFlight = false
+                    if case .success = result, self.generation == requestGeneration, self.isTrackingAttachments {
+                        self.attachmentObserver.suggestionAccepted(in: session.id, name: fileURL.lastPathComponent)
+                    }
                     completion(result)
                     self.poll()
                 }
@@ -193,10 +210,11 @@ final class PickerMonitor {
         }
         pollInFlight = true
         let requestGeneration = generation
-        worker.sample(pid: candidate.processIdentifier, name: candidate.localizedName ?? "Chrome") { [weak self] snapshot in
+        worker.sample(pid: candidate.processIdentifier, name: candidate.localizedName ?? "Chrome", trackAttachments: isTrackingAttachments) { [weak self] snapshot in
             DispatchQueue.main.async {
                 guard let self, self.generation == requestGeneration else { return }
                 self.pollInFlight = false
+                guard let snapshot else { return } // A selection already owns the AX worker.
                 self.lastChromeDiagnostics = snapshot.diagnostics
                 self.reportDiagnostics("front=\(front?.bundleIdentifier ?? "none"); \(snapshot.diagnostics)")
                 self.publish(snapshot)
@@ -205,6 +223,15 @@ final class PickerMonitor {
     }
 
     private func publish(_ snapshot: PickerSnapshot) {
+        if isTrackingAttachments {
+            if let draft = snapshot.attachmentDraft {
+                unsavedEvents += attachmentObserver.observe(pickerID: snapshot.picker?.id, draft: draft,
+                                                           selectedNames: snapshot.selectedNames, now: ProcessInfo.processInfo.systemUptime)
+            } else {
+                attachmentObserver = AttachmentObserver()
+            }
+            if !unsavedEvents.isEmpty, onConfirmedAttachment?(unsavedEvents) == true { unsavedEvents.removeAll() }
+        }
         if snapshot.status != lastStatus {
             lastStatus = snapshot.status
             onStatus?(snapshot.status)
@@ -230,6 +257,8 @@ private struct PickerSnapshot {
     let context: CapturedContext?
     let picker: PickerSession?
     var diagnostics: String = ""
+    var attachmentDraft: TrialDraftSnapshot?
+    var selectedNames = Set<String>()
 }
 
 private struct PageContext {
@@ -243,6 +272,12 @@ private final class PickerWorker: @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.filely.accessibility", qos: .userInitiated)
     private let requiresGmailContext: Bool
     private var cachedContext: PageContext?
+    private var attachmentDraft: TrialDraftSnapshot?
+    private var activePickerID: String?
+    private var pickerOpenedAt = Date.distantPast
+    private var attachmentScopeWindow: CFHashCode?
+    private var attachmentPageURL: String?
+    private var tracking = false
     private var lastCapture = Date.distantPast
     private var enhancedPIDs = Set<pid_t>()
     private var activePID: pid_t?
@@ -252,6 +287,7 @@ private final class PickerWorker: @unchecked Sendable {
     private var operationEpoch: Int { operationLock.withLock { operationRevision } }
     private var captureDiagnostics = "Capture not attempted"
     private var captureRequiresCacheInvalidation = false
+    private var capturedEditor: AXUIElement?
 
     init(requiresGmailContext: Bool) { self.requiresGmailContext = requiresGmailContext }
 
@@ -270,20 +306,25 @@ private final class PickerWorker: @unchecked Sendable {
         advanceOperationEpoch()
         queue.async {
             self.cachedContext = nil
+            self.capturedEditor = nil
+            self.attachmentDraft = nil
+            self.activePickerID = nil
             self.activePID = nil
             self.lastCapture = .distantPast
         }
     }
 
-    func sample(pid: pid_t, name: String, completion: @escaping (PickerSnapshot) -> Void) {
+    func sample(pid: pid_t, name: String, trackAttachments: Bool, completion: @escaping (PickerSnapshot?) -> Void) {
         queue.async {
-            guard !self.selecting else { return }
+            guard !self.selecting else { completion(nil); return }
+            self.tracking = trackAttachments && self.requiresGmailContext
+            if !self.tracking { self.attachmentDraft = nil }
             completion(self.readSnapshot(pid: pid, name: name))
         }
     }
 
     private func readSnapshot(pid: pid_t, name: String) -> PickerSnapshot {
-        if activePID != pid { cachedContext = nil; activePID = pid }
+        if activePID != pid { cachedContext = nil; attachmentDraft = nil; activePID = pid }
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.15)
         if !enhancedPIDs.contains(pid) {
@@ -305,26 +346,34 @@ private final class PickerWorker: @unchecked Sendable {
             return PickerSnapshot(status: "Chrome isn’t exposing any windows", context: nil, picker: nil,
                                   diagnostics: "AXWindows error=\(windowRead.error.rawValue), count=\(windows.count); focusedWindow=\(focused != nil)")
         }
-        var picker: AXUIElement?
-        var browserWindow: AXUIElement?
-        var webArea: AXUIElement?
-        for window in ordered.prefix(3) {
-            if picker == nil { picker = AX.nativePicker(in: window) }
-            if browserWindow == nil, let web = AX.first(in: window, limit: 900, seconds: 0.65, matching: { AX.string($0, "AXRole") == "AXWebArea" }) {
-                browserWindow = window
-                webArea = web
-                break
-            }
+        let active = ordered[0]
+        let picker = AX.nativePicker(in: active)
+        // If Chrome exposes the sheet as its own focused window, only its
+        // actual host can supply the tab and draft. A different open Gmail
+        // window can never donate context to another site's chooser.
+        var owner = active
+        if let picker, CFEqual(active, picker) {
+            let candidates = [AX.element(picker, "AXWindow"), AX.element(picker, "AXParent")].compactMap { $0 } + ordered
+            if let host = candidates.first(where: {
+                !CFEqual($0, picker) && AX.string($0, "AXRole") == "AXWindow" &&
+                    (AX.hasAncestor(picker, equalTo: $0) || AX.containsNativePanel(picker, in: $0))
+            }) { owner = host }
         }
-        if picker == nil, let browserWindow { picker = AX.nativePicker(in: browserWindow) }
-        let owner = browserWindow ?? main ?? focused ?? ordered[0]
+        let webArea = AX.primaryWebArea(in: owner)
         let windowID = CFHash(owner)
         let windowTitle = AX.string(owner, "AXTitle")
         let webURL = webArea.map { AX.urlString($0, "AXURL") } ?? ""
         let documentURL = AX.urlString(owner, "AXDocument")
+        // The host window identifies the actual tab when an extension side
+        // panel also supplies a web area. Never borrow Gmail from another tab.
         let pageURL = webURL.isEmpty ? documentURL : webURL
         let diagnostics = "AXWindows error=\(windowRead.error.rawValue), count=\(windows.count); webArea=\(webArea != nil); picker=\(picker != nil); webURL=\(AX.safeOrigin(webURL)); documentURL=\(AX.safeOrigin(documentURL))"
         let isGmail = PickerPolicy.isGmailPageURL(pageURL)
+        let changedDraftPage = attachmentScopeWindow != windowID || (!pageURL.isEmpty && pageURL != attachmentPageURL)
+        if changedDraftPage { attachmentDraft = nil }
+        let pickerID = picker.map { AX.sessionID(pid: pid, picker: $0) }
+        let pickerTransition = activePickerID != pickerID
+        if pickerTransition { activePickerID = pickerID; pickerOpenedAt = Date() }
         if let cachedContext,
            !PickerPolicy.canKeepContext(cachedWindowID: cachedContext.windowID, currentWindowID: windowID,
                                         cachedPageURL: cachedContext.pageURL, currentPageURL: pageURL,
@@ -333,13 +382,23 @@ private final class PickerWorker: @unchecked Sendable {
             self.cachedContext = nil
         }
 
-        if isGmail, let webArea, (Date().timeIntervalSince(lastCapture) > 1.6 || picker != nil && cachedContext == nil) {
+        if isGmail, let webArea, (Date().timeIntervalSince(lastCapture) > 1.6 || picker != nil && cachedContext == nil || tracking && (pickerTransition || changedDraftPage)) {
             lastCapture = Date()
             let focus = AX.element(app, "AXFocusedUIElement")
-            if let context = captureContext(webArea: webArea, focused: picker == nil ? focus : nil) {
+            let previousDraft = attachmentDraft
+            attachmentScopeWindow = windowID
+            attachmentPageURL = pageURL
+            if let context = captureContext(webArea: webArea, focused: picker == nil ? focus : nil, windowID: windowID) {
                 cachedContext = PageContext(windowID: windowID, pageURL: pageURL, windowTitle: windowTitle, context: context)
-            } else if picker == nil || captureRequiresCacheInvalidation {
-                cachedContext = nil
+            } else {
+                // A native modal can remove the editor from Chrome's AX tree. Only
+                // bridge a missing editor if this same window/page was just sampled.
+                let canBridge = cachedContext.map {
+                    PickerPolicy.canBridgeHiddenDraft(pickerOpen: picker != nil, observedAmbiguity: captureRequiresCacheInvalidation,
+                        ageAtOpen: max(0, pickerOpenedAt.timeIntervalSince($0.context.capturedAt)))
+                } ?? false
+                if canBridge { attachmentDraft = previousDraft }
+                else { cachedContext = nil; attachmentDraft = nil }
             }
         }
 
@@ -351,54 +410,64 @@ private final class PickerWorker: @unchecked Sendable {
         let gmailVerified = PickerPolicy.canUseGmailContext(currentPageURL: pageURL, hasMatchingRecentContext: recentContext != nil)
         guard !requiresGmailContext || gmailVerified else {
             cachedContext = nil
+            attachmentDraft = nil
             let status = pageURL.isEmpty ? (webArea == nil ? "Chrome’s web content is not available yet" : "Chrome isn’t exposing the page address") : "This Chrome page isn’t a verified Gmail page"
             return PickerSnapshot(status: status, context: nil, picker: nil, diagnostics: diagnostics + "; Gmail=false")
         }
+        let draft = attachmentDraft.flatMap { ProcessInfo.processInfo.systemUptime - $0.capturedAt < 45 ? $0 : nil }
         guard let picker, let frame = AX.frame(picker) else {
             return PickerSnapshot(status: recentContext == nil ? "Open one Gmail draft to get suggestions" : "Gmail context is ready", context: recentContext, picker: nil,
-                                  diagnostics: diagnostics + "; Gmail=true; contextCharacters=\(recentContext?.text.count ?? 0); \(captureDiagnostics)")
+                                  diagnostics: diagnostics + "; Gmail=true; contextCharacters=\(recentContext?.text.count ?? 0); \(captureDiagnostics)", attachmentDraft: draft)
         }
         let session = PickerSession(id: AX.sessionID(pid: pid, picker: picker), frame: frame,
                                     applicationName: name, applicationPID: pid, context: recentContext)
         return PickerSnapshot(status: recentContext == nil ? "The attachment window is ready; message context is unavailable" : "Finding files for this message",
                               context: recentContext, picker: session,
-                              diagnostics: diagnostics + "; Gmail=true; contextCharacters=\(recentContext?.text.count ?? 0); \(captureDiagnostics)")
+                              diagnostics: diagnostics + "; Gmail=true; contextCharacters=\(recentContext?.text.count ?? 0); \(captureDiagnostics)", attachmentDraft: draft,
+                              selectedNames: tracking && draft != nil ? AX.selectedFileNames(in: picker) : [])
     }
 
-    private func captureContext(webArea: AXUIElement, focused: AXUIElement?) -> CapturedContext? {
+    private func captureContext(webArea: AXUIElement, focused: AXUIElement?, windowID: CFHashCode) -> CapturedContext? {
         captureRequiresCacheInvalidation = false
         var focusedCompose: AXUIElement?
         var focusedRoles = [String]()
-        if let focused {
+        if let focused, AX.hasAncestor(focused, equalTo: webArea) {
             var ancestor: AXUIElement? = focused
-            for _ in 0..<16 {
+            for _ in 0..<24 {
                 guard let node = ancestor, !CFEqual(node, webArea) else { break }
                 focusedRoles.append("\(AX.string(node, "AXRole"))/\(AX.string(node, "AXSubrole"))")
                 if AX.isComposeContainer(node) { focusedCompose = node; break }
+                if AX.isMessageEditor(node) { focusedCompose = node }
                 ancestor = AX.element(node, "AXParent")
             }
         }
-        var composeContainers = [AXUIElement]()
-        if focusedCompose == nil {
-            for node in AX.descendants(webArea, limit: 850, seconds: 0.55) where AX.isComposeContainer(node) {
-                // Some Chrome versions expose both a dialog and a nested named
-                // Compose group for the same draft. Count that as one surface.
-                if !composeContainers.contains(where: { AX.hasAncestor(node, equalTo: $0) }) {
-                    composeContainers.append(node)
-                }
+        let scan = focusedCompose == nil ? AX.draftSurfaces(in: webArea) : (drafts: [], complete: true)
+        let composeContainers = scan.drafts
+        if !scan.complete {
+            attachmentDraft = nil
+            // An incomplete scan cannot prove uniqueness. The brief modal
+            // bridge may retain the previous editor only when nothing conflicts.
+            if let candidate = composeContainers.first {
+                captureRequiresCacheInvalidation = capturedEditor.map { !AX.hasAncestor($0, equalTo: candidate) } ?? true
             }
+            captureDiagnostics = "draft scan incomplete; visible draft candidates=\(composeContainers.count)"
+            return nil
         }
-        let scope: AXUIElement
+        let surface: AXUIElement
         switch PickerPolicy.composeScope(hasFocusedCompose: focusedCompose != nil, visibleComposeCount: composeContainers.count) {
-        case .focused: scope = focusedCompose!
-        case .single: scope = composeContainers[0]
+        case .focused: surface = focusedCompose!
+        case .single: surface = composeContainers[0]
         case .unavailable, .ambiguous:
-            // A missing or ambiguous compose surface must never fall back to
-            // inbox rows or reuse a different draft's cached attachment intent.
-            captureRequiresCacheInvalidation = true
+            captureRequiresCacheInvalidation = composeContainers.count > 1
+            attachmentDraft = nil
             captureDiagnostics = "composeScopes=\(composeContainers.count); no unambiguous draft; focusedRoles=\(focusedRoles.joined(separator: ">"))"
             return nil
         }
+        // Standalone Gmail compose and inline replies often expose the labeled
+        // editor without a Compose dialog. Only use that editor and its own
+        // verified attachment toolbar; never use the thread or inbox as a scope.
+        let explicitBody = AX.isMessageEditor(surface) ? surface : nil
+        let scope = explicitBody.flatMap { AX.draftContainer(for: $0, webArea: webArea) } ?? surface
         let controls = AX.descendants(scope, limit: 850, seconds: 0.55)
         let subjectField = controls.first {
             AX.string($0, "AXRole") == "AXTextField" && AX.controlLabels($0).contains("subject")
@@ -411,26 +480,21 @@ private final class PickerWorker: @unchecked Sendable {
                 subject = String(label.dropFirst("Compose:".count)).trimmingCharacters(in: .whitespacesAndNewlines)
             }
         }
-        let bodyControl = controls.first {
-            ["AXTextArea", "AXTextField"].contains(AX.string($0, "AXRole")) &&
-                AX.controlLabels($0).contains(where: { $0.contains("message body") })
+        let bodyControl = explicitBody ?? controls.first(where: AX.isMessageEditor)
+        if tracking {
+            attachmentDraft = bodyControl.flatMap { body in
+                guard !CFEqual(scope, body) else { return nil }
+                let key = "\(activePID ?? 0)-\(windowID)-\(CFHash(body))"
+                return AX.attachmentState(scope: scope, key: key, body: body)
+            }
         }
-        var body = bodyControl.map { AX.string($0, "AXValue") } ?? ""
-        if body.isEmpty, let bodyControl {
-            // The fallback is restricted to the identified message editor. It
-            // never collects surrounding compose labels, AI helpers, or inbox rows.
-            var seen = Set<String>()
-            body = AX.descendants(bodyControl, limit: 350, seconds: 0.25).compactMap { node -> String? in
-                guard AX.string(node, "AXRole") == "AXStaticText" else { return nil }
-                let text = AX.string(node, "AXValue").trimmingCharacters(in: .whitespacesAndNewlines)
-                return !text.isEmpty && seen.insert(text).inserted ? text : nil
-            }.joined(separator: "\n")
-        }
+        let body = bodyControl.map(AX.authoredBody) ?? ""
         captureDiagnostics = "draftScope=true; subjectField=\(subjectField != nil); bodyControl=\(bodyControl != nil); focusedRoles=\(focusedRoles.joined(separator: ">"))"
         guard let text = PickerPolicy.composeText(subject: subject, body: body) else {
-            captureRequiresCacheInvalidation = true
+            captureRequiresCacheInvalidation = bodyControl != nil || subjectField != nil
             return nil
         }
+        capturedEditor = bodyControl
         return CapturedContext(text: text, source: "Gmail · draft", capturedAt: Date())
     }
 
@@ -653,10 +717,25 @@ private enum AX {
             visited[hash, default: []].append(node)
             if predicate(node) { return node }
             let role = string(node, "AXRole")
-            if ["AXToolbar", "AXTabGroup", "AXMenuBar", "AXSheet"].contains(role) { continue }
+            if ["AXToolbar", "AXTabGroup", "AXMenuBar", "AXSheet", "AXWebArea"].contains(role) { continue }
             pending.append(contentsOf: elements(node, "AXChildren").prefix(250))
         }
         return nil
+    }
+
+    static func primaryWebArea(in window: AXUIElement) -> AXUIElement? {
+        let document = urlString(window, "AXDocument")
+        let expectedOrigin = URL(string: document).flatMap { url in
+            url.host.map { "\(url.scheme ?? "")://\($0)".lowercased() }
+        }
+        return first(in: window, limit: 900, seconds: 0.65) { node in
+            guard string(node, "AXRole") == "AXWebArea" else { return false }
+            let actual = urlString(node, "AXURL")
+            if let expectedOrigin, !actual.isEmpty {
+                return safeOrigin(actual).lowercased() == expectedOrigin
+            }
+            return true
+        }
     }
 
     static func isComposeContainer(_ node: AXUIElement) -> Bool {
@@ -680,9 +759,98 @@ private enum AX {
         return hasBody && hasSubject
     }
 
+    static func isMessageEditor(_ node: AXUIElement) -> Bool {
+        let role = string(node, "AXRole")
+        guard role == "AXTextArea" || role == "AXTextField" else { return false }
+        return PickerPolicy.isMessageEditor(role: role, labels: controlLabels(node))
+    }
+
+    static func authoredBody(_ body: AXUIElement) -> String {
+        let deadline = Date().addingTimeInterval(0.3)
+        return PickerPolicy.authoredBody(aggregate: string(body, "AXValue"), children: elements(body, "AXChildren"),
+                                         inspect: { node in
+            let role = string(node, "AXRole")
+            if role == "AXStaticText" { return .text(string(node, "AXValue")) }
+            let classes = value(node, "AXDOMClassList") as? [String] ?? []
+            if classes.contains("gmail_quote") || classes.contains("gmail_attr") ||
+                role.lowercased() == "axblockquote" ||
+                ["blockquote", "block quote"].contains(string(node, "AXRoleDescription").lowercased()) {
+                return .quoted
+            }
+            return .children(elements(node, "AXChildren"))
+        }, withinBudget: { Date() < deadline })
+    }
+
+    /// Enumerate independent editors without descending into identified composers,
+    /// mail rows, quoted text, or nested web documents. Drafts can be siblings of
+    /// a large inbox; reading every static text leaf can consume the entire poll.
+    static func draftSurfaces(in webArea: AXUIElement) -> (drafts: [AXUIElement], complete: Bool) {
+        let deadline = Date().addingTimeInterval(0.8)
+        let leaves: Set<String> = ["AXWebArea", "AXStaticText", "AXHeading", "AXLink", "AXButton",
+                                   "AXPopUpButton", "AXImage", "AXMenu", "AXTabGroup", "AXToolbar",
+                                   "AXComboBox", "AXCheckBox"]
+        return PickerPolicy.scanDrafts(roots: elements(webArea, "AXChildren"), kind: { node in
+            let role = string(node, "AXRole")
+            if leaves.contains(role) { return .leaf }
+            if isMessageEditor(node) || (["AXGroup", "AXDialog", "AXWindow"].contains(role) && isComposeContainer(node)) {
+                return .draft
+            }
+            return .branch
+        }, children: { elements($0, "AXChildren") }, withinBudget: { Date() < deadline })
+    }
+
+    /// A focused body directly identifies draft text. Broaden the scope for the
+    /// subject and attachment receipts only inside a local editor/toolbar pair.
+    static func draftContainer(for body: AXUIElement, webArea: AXUIElement) -> AXUIElement? {
+        var parent = element(body, "AXParent")
+        var visited = Set<AXUIElement>()
+        for _ in 0..<16 {
+            guard let node = parent, !CFEqual(node, webArea), visited.insert(node).inserted else { break }
+            let role = string(node, "AXRole")
+            guard role != "AXWebArea" && role != "AXApplication" else { break }
+            if isComposeContainer(node) { return node }
+            // A new body can have many wrapper ancestors. Only a branching
+            // ancestor can join it with its attachment or send controls.
+            if elements(node, "AXChildren").count > 1 {
+                let nodes = draftControls(in: node)
+                let bodies = nodes.filter(isMessageEditor)
+                let hasPaperclip = nodes.contains { item in
+                    guard ["AXButton", "AXPopUpButton", "AXMenuButton"].contains(string(item, "AXRole")) else { return false }
+                    return controlLabels(item).contains("attach files")
+                }
+                if PickerPolicy.isEditorToolbar(hasAttachFiles: hasPaperclip, editorCount: bodies.count,
+                                                matchesBody: bodies.first.map { CFEqual($0, body) } ?? false) { return node }
+                if bodies.count > 1 { break }
+            }
+            parent = element(node, "AXParent")
+        }
+        return nil
+    }
+
+    /// Reject incomplete or page-sized containers rather than treating them as
+    /// an editor's toolbar. Do not traverse the text or quoted content of a body.
+    private static func draftControls(in root: AXUIElement) -> [AXUIElement] {
+        var pending = [root], index = 0, controls = [AXUIElement]()
+        var seen = Set<AXUIElement>()
+        let deadline = Date().addingTimeInterval(0.16)
+        let leaves: Set<String> = ["AXTextArea", "AXTextField", "AXButton", "AXPopUpButton", "AXMenuButton",
+                                   "AXStaticText", "AXImage", "AXLink", "AXComboBox"]
+        while index < pending.count {
+            guard index < 220, Date() < deadline else { return [] }
+            let node = pending[index]
+            index += 1
+            guard seen.insert(node).inserted else { continue }
+            let role = string(node, "AXRole")
+            if role == "AXWebArea" { return [] }
+            if leaves.contains(role) { controls.append(node) }
+            else { pending.append(contentsOf: elements(node, "AXChildren")) }
+        }
+        return controls
+    }
+
     static func hasAncestor(_ node: AXUIElement, equalTo ancestor: AXUIElement) -> Bool {
         var current: AXUIElement? = node
-        for _ in 0..<20 {
+        for _ in 0..<40 {
             guard let candidate = current else { return false }
             if CFEqual(candidate, ancestor) { return true }
             if string(candidate, "AXRole") == "AXWebArea" { return false }
@@ -710,14 +878,26 @@ private enum AX {
                 let hasWebContent = first(in: candidate, limit: 900, seconds: 0.35) { string($0, "AXRole") == "AXWebArea" } != nil
                 guard PickerPolicy.canClassifyWindowAsPicker(hasNestedPanel: nestedPanel, hasWebContent: hasWebContent) else { continue }
             }
-            let nodes = descendants(candidate, limit: 300, seconds: 0.2, skipWeb: true)
+            let directDefault = element(candidate, "AXDefaultButton")
+            let directCancel = element(candidate, "AXCancelButton")
+            let identifier = string(candidate, "AXIdentifier")
+            if PickerPolicy.isIdentifiedOpenPanel(role: role, identifier: identifier,
+                                                hasDefault: directDefault != nil, hasCancel: directCancel != nil) { return candidate }
+            let nodes = nativeContainerNodes(in: candidate)
             let buttons = nodes.filter { string($0, "AXRole") == "AXButton" }
+            let buttonIDs = Set(buttons.map { string($0, "AXIdentifier") })
+            if PickerPolicy.isIdentifiedOpenPanel(role: role, identifier: identifier,
+                                                hasDefault: buttonIDs.contains("OKButton"), hasCancel: buttonIDs.contains("CancelButton")) { return candidate }
             let names = Set(buttons.map { string($0, "AXTitle") })
-            let hasFiles = nodes.contains { ["AXBrowser", "AXOutline", "AXTable"].contains(string($0, "AXRole")) }
+            let hasFiles = nodes.contains { ["AXBrowser", "AXOutline", "AXTable", "AXCollection", "AXList"].contains(string($0, "AXRole")) }
             guard PickerPolicy.isOpenPickerCandidate(role: role, buttonTitles: names, containsFileList: hasFiles) else { continue }
             return candidate
         }
         return nil
+    }
+
+    static func containsNativePanel(_ picker: AXUIElement, in window: AXUIElement) -> Bool {
+        nativeContainerNodes(in: window).contains { CFEqual($0, picker) }
     }
 
     static func sessionID(pid: pid_t, picker: AXUIElement) -> String { "\(pid)-\(CFHash(picker))" }
@@ -750,7 +930,7 @@ private enum AX {
     /// Finds panel topology without walking thousands of file rows or Gmail nodes.
     private static func nativeContainerNodes(in root: AXUIElement) -> [AXUIElement] {
         let deadline = Date().addingTimeInterval(0.35)
-        let leafRoles: Set<String> = ["AXWebArea", "AXBrowser", "AXOutline", "AXTable", "AXRow", "AXCell",
+        let leafRoles: Set<String> = ["AXWebArea", "AXBrowser", "AXOutline", "AXTable", "AXCollection", "AXList", "AXRow", "AXCell",
                                       "AXStaticText", "AXTextField", "AXTextArea", "AXButton", "AXImage", "AXToolbar", "AXTabGroup"]
         var pending = [root]
         var index = 0
@@ -793,8 +973,11 @@ private enum AX {
     }
 
     static func openButton(in picker: AXUIElement) -> AXUIElement? {
-        descendants(picker, limit: 300, seconds: 0.2, skipWeb: true).first {
-            string($0, "AXRole") == "AXButton" && ["open", "choose", "upload", "select"].contains(string($0, "AXTitle").lowercased())
+        let isOpenPanel = string(picker, "AXIdentifier") == "open-panel"
+        return nativeContainerNodes(in: picker).first {
+            string($0, "AXRole") == "AXButton" &&
+                (isOpenPanel && string($0, "AXIdentifier") == "OKButton" ||
+                    ["open", "choose", "upload", "select"].contains(string($0, "AXTitle").lowercased()))
         }
     }
 
@@ -833,6 +1016,78 @@ private enum AX {
         }
         guard hasGo else { return nil }
         return focused
+    }
+
+    /// Only inspect the selected compose subtree. Pasted links and quoted email
+    /// lie in the editor and must never be treated as attachment confirmations.
+    static func attachmentState(scope: AXUIElement, key: String, body: AXUIElement?) -> TrialDraftSnapshot? {
+        guard let body else { return nil }
+        let deadline = Date().addingTimeInterval(0.65)
+        var pending = [scope]
+        var index = 0
+        var seen = Set<AXUIElement>()
+        var chips: [String:String] = [:]
+        var removers = 0
+        var uploading = false
+        while index < pending.count {
+            guard index < 850, Date() < deadline else { return nil }
+            let node = pending[index]
+            index += 1
+            guard !CFEqual(node, body), seen.insert(node).inserted else { continue }
+            let role = string(node, "AXRole")
+            switch role {
+            case "AXLink":
+                let rawURL = urlString(node, "AXURL")
+                let description = string(node, "AXDescription")
+                if let chip = GmailAttachmentLink.parse(url: rawURL.isEmpty ? urlString(node, "AXValue") : rawURL,
+                                                        label: description.isEmpty ? string(node, "AXTitle") : description) {
+                    chips[chip.id] = chip.name
+                }
+                continue
+            case "AXButton":
+                let labels = controlLabels(node)
+                if labels.contains("remove attachment") { removers += 1 }
+                if labels.contains(where: { $0.contains("cancel upload") }) { uploading = true }
+                continue
+            case "AXProgressIndicator": uploading = true; continue
+            case "AXStaticText", "AXImage", "AXTextField", "AXTextArea", "AXComboBox", "AXPopUpButton": continue
+            default: break
+            }
+            let children = elementArrayResult(node, "AXChildren")
+            guard [.success, .attributeUnsupported, .noValue].contains(children.error) else { return nil }
+            pending.append(contentsOf: children.elements)
+        }
+        // Requiring Gmail's Remove controls also rejects stray attachment links
+        // outside the editable body. Extra removal controls can precede a link
+        // becoming available while a large attachment is still transferring.
+        guard removers >= chips.count else { return nil }
+        return TrialDraftSnapshot(scope: key, completed: chips, uploading: uploading || removers > chips.count,
+                                  capturedAt: ProcessInfo.processInfo.systemUptime)
+    }
+
+    static func selectedFileNames(in picker: AXUIElement) -> Set<String> {
+        var names = Set<String>()
+        let containers = descendants(picker, limit: 200, seconds: 0.12, skipWeb: true)
+        var selection = [AXUIElement]()
+        for node in containers {
+            let role = string(node, "AXRole")
+            if ["AXTable", "AXOutline", "AXList", "AXBrowser", "AXColumn", "AXCollection"].contains(role) {
+                selection.append(contentsOf: elements(node, "AXSelectedRows"))
+                selection.append(contentsOf: elements(node, "AXSelectedChildren"))
+            } else if ["AXRow", "AXCell", "AXImage"].contains(role), bool(node, "AXSelected") == true { selection.append(node) }
+        }
+        for item in Set(selection).prefix(40) {
+            for child in descendants(item, limit: 30, seconds: 0.05, skipWeb: true) {
+                if let url = URL(string: urlString(child, "AXURL")), url.isFileURL { names.insert(url.lastPathComponent) }
+                if ["AXStaticText", "AXTextField", "AXCell", "AXRow", "AXImage"].contains(string(child, "AXRole")) {
+                    for attribute in ["AXTitle", "AXValue"] {
+                        let value = string(child, attribute)
+                        if !value.isEmpty { names.insert(value) }
+                    }
+                }
+            }
+        }
+        return names
     }
 
     static func selectedFileMatches(_ file: URL, in picker: AXUIElement) -> Bool {

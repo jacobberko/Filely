@@ -20,10 +20,9 @@ public struct FileRanker: Sendable {
         let prefersRecent = ["latest", "newest", "updated", "current", "revised", "yesterday", "today"].contains { lowerContext.contains($0) }
         let wantsSigned = query.contains("signed") && !query.contains("unsigned")
         let wantsFinal = query.contains("final") && !query.contains("draft")
-        // A direct format request is a constraint, not a tiny score bonus. This
-        // finder selects existing files; it cannot convert a Word file to PDF.
-        let requiresPDF = lowerContext.range(of: #"\b(?:as|in)\s+(?:a\s+)?pdf\b"#, options: .regularExpression) != nil
-        let searchableFiles = requiresPDF ? files.filter { $0.url.pathExtension.lowercased() == "pdf" } : files
+        let format = AttachmentFormatIntent(query: rawContext)
+        let searchableFiles = format.extensions.isEmpty && format.excludedExtensions.isEmpty
+            ? files : files.filter { format.permits($0.url.pathExtension) }
         guard !searchableFiles.isEmpty else { return [] }
 
         struct Document {
@@ -187,7 +186,7 @@ public struct FileRanker: Sendable {
             .map { synonyms[$0] ?? $0 }
     }
 
-    // Dates appended to names (Resume20260929) should not hide the name. Keep
+    // Dates appended to names (Resume20240102) should not hide the name. Keep
     // explicit v2/v3-style version tokens intact for version constraints.
     private static let tokenExpression = try! NSRegularExpression(pattern: #"\bv[0-9]+\b|[\p{L}]+|[\p{N}]+"#)
 

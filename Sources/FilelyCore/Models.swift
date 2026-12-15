@@ -5,15 +5,18 @@ public struct IndexedFile: Identifiable, Codable, Hashable, Sendable {
     public let url: URL
     public let name: String
     public let contentExcerpt: String
+    /// Nil for records created before bounded Office, notebook and image extraction.
+    public let contentExtractionRevision: Int?
     public let modifiedAt: Date
     public let fileSize: Int64
     public let typeLabel: String
 
     public init(url: URL, name: String? = nil, contentExcerpt: String = "", modifiedAt: Date = .distantPast,
-                fileSize: Int64 = 0, typeLabel: String = "File") {
+                fileSize: Int64 = 0, typeLabel: String = "File", contentExtractionRevision: Int? = nil) {
         self.url = url.standardizedFileURL
         self.name = name ?? url.lastPathComponent
         self.contentExcerpt = contentExcerpt
+        self.contentExtractionRevision = contentExtractionRevision
         self.modifiedAt = modifiedAt
         self.fileSize = fileSize
         self.typeLabel = typeLabel

@@ -22,6 +22,8 @@ struct MenuView: View {
                 }
                 Text(model.isReady ? "Click Attach in Gmail. Filely takes it from there." : "Finish setup to get suggestions in Gmail.")
                     .font(.system(size: 11)).foregroundStyle(.secondary).lineSpacing(2)
+                Text("Attachments · \(model.attachmentTrial.entries.count) of 20 · \(model.attachmentTrial.suggestedCount) from suggestions")
+                    .font(.caption).foregroundStyle(.secondary)
                 if !model.files.isEmpty {
                     Text("\(model.files.count.formatted()) files · \(model.folders.count) folder\(model.folders.count == 1 ? "" : "s")")
                         .font(.system(size: 10)).foregroundStyle(.tertiary).padding(.top, 3)

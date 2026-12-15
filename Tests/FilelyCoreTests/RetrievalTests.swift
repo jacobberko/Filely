@@ -12,7 +12,7 @@ final class RetrievalTests: XCTestCase {
     }
 
     func testResumeRequestFindsOpaqueDocumentContentBeforeUnrelatedRecentFiles() {
-        let intended = file("export_3874.pdf", text: "Resume. Education: Cornell University. Experience: software engineering intern. Skills: Python and Swift.", daysOld: 90)
+        let intended = file("export_3874.pdf", text: "Resume. Education: Oakfield University. Experience: software engineering intern. Skills: Python and Swift.", daysOld: 90)
         let recent = file("receipt_today.pdf", text: "Receipt for grocery shopping and household supplies.")
         let response = ranker.rank(files: [recent, intended], context: CapturedContext(text: "Hi, could you attach your CV for the software engineering role? Thanks!", source: "Gmail", capturedAt: now))
         XCTAssertEqual(response.first?.file.id, intended.id)
@@ -137,11 +137,11 @@ final class RetrievalTests: XCTestCase {
         try manager.createDirectory(at: dependencies, withIntermediateDirectories: true)
         try "do not index dependency files".write(to: dependencies.appendingPathComponent("dependency.txt"), atomically: true, encoding: .utf8)
         try Data([0xff, 0xd8, 0xff]).write(to: root.appendingPathComponent("screenshot.jpg"))
-        try minimalPDF("Resume Cornell software engineering experience").write(to: root.appendingPathComponent("opaque.pdf"))
+        try minimalPDF("Resume Oakfield software engineering experience").write(to: root.appendingPathComponent("opaque.pdf"))
 
         let result = await FolderIndexer().index(folder: root)
         XCTAssertEqual(Set(result.files.map(\.name)), ["notes.md", "screenshot.jpg", "opaque.pdf"])
-        XCTAssertTrue(result.files.first { $0.name == "opaque.pdf" }?.contentExcerpt.contains("Cornell") == true)
+        XCTAssertTrue(result.files.first { $0.name == "opaque.pdf" }?.contentExcerpt.contains("Oakfield") == true)
         XCTAssertEqual(result.files.first { $0.name == "screenshot.jpg" }?.contentExcerpt, "")
         XCTAssertTrue(result.files.first { $0.name == "notes.md" }?.contentExcerpt.contains("odometry") == true)
     }

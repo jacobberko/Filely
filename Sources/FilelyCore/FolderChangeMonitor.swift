@@ -120,8 +120,9 @@ private final class FolderChangeWorker: @unchecked Sendable {
                     let context = Unmanaged<StreamContext>.fromOpaque(info).takeUnretainedValue()
                     guard let owner = context.owner else { return }
                     let paths = rawPaths.assumingMemoryBound(to: UnsafePointer<CChar>.self)
+                    let exclusions = FilelyIndexExclusions()
                     for index in 0..<count {
-                        owner.receive(path: String(cString: paths[index]), flags: flags[index])
+                        owner.receive(path: String(cString: paths[index]), flags: flags[index], exclusions: exclusions)
                     }
                     owner.scheduleDelivery()
                 }, &context, Array(Set(roots.map(\.path))).sorted() as CFArray,
@@ -157,7 +158,7 @@ private final class FolderChangeWorker: @unchecked Sendable {
         roots = []
     }
 
-    private func receive(path: String, flags: FSEventStreamEventFlags) {
+    private func receive(path: String, flags: FSEventStreamEventFlags, exclusions: FilelyIndexExclusions) {
         guard stream != nil else { return }
         let dropped = FSEventStreamEventFlags(kFSEventStreamEventFlagUserDropped |
             kFSEventStreamEventFlagKernelDropped | kFSEventStreamEventFlagEventIdsWrapped)
@@ -176,7 +177,7 @@ private final class FolderChangeWorker: @unchecked Sendable {
                 continue
             }
             let isDirectory = flags & FSEventStreamEventFlags(kFSEventStreamEventFlagItemIsDir) != 0
-            guard !Self.isExcluded(path, root: root.path, isDirectory: isDirectory) else { continue }
+            guard !Self.isExcluded(path, root: root.path, isDirectory: isDirectory, exclusions: exclusions) else { continue }
             if flags & FSEventStreamEventFlags(kFSEventStreamEventFlagMustScanSubDirs) != 0 {
                 record(root: root, path: path)
                 continue
@@ -236,13 +237,16 @@ private final class FolderChangeWorker: @unchecked Sendable {
         }
     }
 
-    private static func isExcluded(_ path: String, root: String, isDirectory: Bool) -> Bool {
+    private static func isExcluded(_ path: String, root: String, isDirectory: Bool, exclusions: FilelyIndexExclusions) -> Bool {
         guard path != root else { return false }
         let relative = String(path.dropFirst(root == "/" ? 1 : root.count + 1))
         let parts = relative.split(separator: "/").map(String.init)
-        if parts.contains(where: { $0.hasPrefix(".") }) { return true }
+        // A change to the rule file itself must refresh this root.
+        if parts.dropLast().contains(where: { $0.hasPrefix(".") }) { return true }
+        if let last = parts.last, last.hasPrefix("."), last != ".filelyignore" { return true }
         var ancestor = URL(fileURLWithPath: root, isDirectory: true)
         for (index, part) in parts.enumerated() {
+            if exclusions.excludedChildren(of: ancestor).contains(part) { return true }
             ancestor.appendPathComponent(part)
             let values = try? ancestor.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey])
             let isAncestor = index < parts.count - 1

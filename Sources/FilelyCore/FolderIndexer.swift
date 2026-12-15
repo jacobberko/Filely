@@ -38,6 +38,10 @@ public struct FolderIndexer: Sendable {
         }
 
         let manager = FileManager()
+        let exclusions = FilelyIndexExclusions()
+        if exclusions.contains(folder) {
+            return IndexResult(files: [], message: "This folder is excluded from Filely suggestions.")
+        }
         var skipped = 0
         var files: [IndexedFile] = []
         var reachedLimit = false
@@ -49,6 +53,7 @@ public struct FolderIndexer: Sendable {
             var nextDirectories: [URL] = []
             var levelFiles: [(url: URL, values: URLResourceValues)] = []
             directoryLoop: for directory in directories {
+                let excludedChildren = exclusions.excludedChildren(of: directory)
                 guard let entries = manager.enumerator(at: directory, includingPropertiesForKeys: Array(keys),
                                                        options: [.skipsHiddenFiles, .skipsPackageDescendants, .skipsSubdirectoryDescendants],
                                                        errorHandler: { _, _ in skipped += 1; return true }) else {
@@ -60,6 +65,7 @@ public struct FolderIndexer: Sendable {
                 }
                 for case let url as URL in entries {
                     if Task.isCancelled { return IndexResult(files: files, skippedCount: skipped, message: "Indexing paused.") }
+                    if excludedChildren.contains(url.lastPathComponent) { skipped += 1; continue }
                     guard visited < maximumEntries else { reachedLimit = true; break directoryLoop }
                     visited += 1
                     guard let values = try? url.resourceValues(forKeys: keys) else { skipped += 1; continue }
@@ -89,21 +95,22 @@ public struct FolderIndexer: Sendable {
                 // Do not trigger downloads of cloud-only files. Their filenames remain searchable.
                 let cloudOnly = values.isUbiquitousItem == true && values.ubiquitousItemDownloadingStatus == .notDownloaded
                 let size = values.fileSize ?? 0
-                let excerpt: String = autoreleasepool {
-                    guard !cloudOnly, size <= maximumContentBytes else { return "" }
+                let excerpt: String? = autoreleasepool {
+                    guard !cloudOnly, size <= maximumContentBytes else { return nil }
                     if let modified = values.contentModificationDate,
                        let knownSize = values.fileSize,
                        let cached = previous[url.standardizedFileURL.path],
                        cached.modifiedAt == modified, cached.fileSize == Int64(knownSize),
-                       !cached.contentExcerpt.isEmpty,
+                       (cached.contentExtractionRevision == Self.extractionRevision || !cached.contentExcerpt.isEmpty),
                        !Self.isInvalidated(url, paths: invalidatedPaths) {
                         return cleaned(cached.contentExcerpt)
                     }
                     return text(from: url)
                 }
-                files.append(IndexedFile(url: url, contentExcerpt: excerpt,
+                files.append(IndexedFile(url: url, contentExcerpt: excerpt ?? "",
                                          modifiedAt: values.contentModificationDate ?? .distantPast,
-                                         fileSize: Int64(size), typeLabel: Self.typeLabel(url)))
+                                         fileSize: Int64(size), typeLabel: Self.typeLabel(url),
+                                         contentExtractionRevision: excerpt == nil ? nil : Self.extractionRevision))
             }
             if files.count >= maximumFiles && !nextDirectories.isEmpty { reachedLimit = true }
             if reachedLimit { break }
@@ -135,10 +142,34 @@ public struct FolderIndexer: Sendable {
         }
     }
 
-    private func text(from url: URL) -> String {
+    private static let extractionRevision = 1
+
+    /// Extract a single, already-selected local file with the same constraints as a folder scan.
+    public func contentExcerpt(at url: URL) -> String {
+        let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey,
+                                         .isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey]
+        guard let values = try? url.resourceValues(forKeys: keys), values.isRegularFile == true,
+              values.isSymbolicLink != true, !Self.isSensitiveFile(url),
+              let size = values.fileSize, size <= maximumContentBytes,
+              !(values.isUbiquitousItem == true && values.ubiquitousItemDownloadingStatus == .notDownloaded)
+        else { return "" }
+        return autoreleasepool { text(from: url) ?? "" }
+    }
+
+    private func text(from url: URL) -> String? {
         let ext = url.pathExtension.lowercased()
+        switch ext {
+        case "docx", "pptx", "xlsx":
+            return OfficeText.excerpt(at: url, characterLimit: maximumTextCharacters).map(cleaned)
+        case "ipynb":
+            return NotebookText.excerpt(at: url, characterLimit: maximumTextCharacters).map(cleaned)
+        case "png", "jpg", "jpeg", "heic", "heif", "gif", "tif", "tiff", "webp":
+            return ImageText.excerpt(at: url, characterLimit: maximumTextCharacters).map(cleaned)
+        default:
+            break
+        }
         if ext == "pdf" {
-            guard let document = PDFDocument(url: url), !document.isLocked else { return "" }
+            guard let document = PDFDocument(url: url), !document.isLocked else { return nil }
             var result = ""
             for page in 0..<min(document.pageCount, 16) {
                 if Task.isCancelled || result.count >= maximumTextCharacters { break }
@@ -149,14 +180,14 @@ public struct FolderIndexer: Sendable {
         if ext == "rtf" {
             guard let data = try? Data(contentsOf: url, options: .mappedIfSafe),
                   let attributed = try? NSAttributedString(data: data, options: [.documentType: NSAttributedString.DocumentType.rtf],
-                                                           documentAttributes: nil) else { return "" }
+                                                           documentAttributes: nil) else { return nil }
             return cleaned(attributed.string)
         }
-        guard Self.textExtensions.contains(ext) else { return "" }
-        guard let handle = try? FileHandle(forReadingFrom: url) else { return "" }
+        guard Self.textExtensions.contains(ext) else { return nil }
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? handle.close() }
         guard let bytes = try? handle.read(upToCount: maximumTextCharacters * 4), !bytes.contains(0),
-              let value = String(data: bytes, encoding: .utf8) ?? String(data: bytes, encoding: .isoLatin1) else { return "" }
+              let value = String(data: bytes, encoding: .utf8) ?? String(data: bytes, encoding: .isoLatin1) else { return nil }
         return cleaned(value)
     }
 
@@ -182,7 +213,8 @@ public struct FolderIndexer: Sendable {
         case "doc", "docx": return "Word document"
         case "pages": return "Pages document"
         case "txt", "md", "markdown", "rtf": return "Text document"
-        case "png", "jpg", "jpeg", "heic", "gif", "tiff", "webp": return "Image"
+        case "png", "jpg", "jpeg", "heic", "heif", "gif", "tif", "tiff", "webp": return "Image"
+        case "ipynb": return "Notebook"
         case "csv", "xlsx", "xls", "numbers": return "Spreadsheet"
         case "ppt", "pptx", "key": return "Presentation"
         case "zip": return "Archive"

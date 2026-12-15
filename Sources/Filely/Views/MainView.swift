@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import FilelyCore
 
 struct MainView: View {
     @ObservedObject var model: AppModel
@@ -69,6 +70,7 @@ struct MainView: View {
                     .font(.system(size: 13)).foregroundStyle(.secondary).lineSpacing(3)
             }
             if model.isReady { readyCard } else { setupCard }
+            attachmentTrialCard
             demoCard
             HStack(spacing: 18) {
                 QuietLabel(title: "Gmail in Chrome", symbol: "envelope")
@@ -131,9 +133,53 @@ struct MainView: View {
                     Toggle("Suggestions", isOn: Binding(get: { model.isEnabled }, set: model.setEnabled)).labelsHidden().toggleStyle(.switch).controlSize(.small)
                 }
                 Divider()
-                Text("Open one Gmail compose draft in Chrome, then click the paperclip. Filely will look for files that fit your draft.")
+                Text("Write your message or reply in Gmail in Chrome, then click the paperclip. Filely suggests files that fit your draft.")
                     .font(.system(size: 12)).foregroundStyle(.secondary).lineSpacing(3)
             }
+        }
+    }
+
+    private var attachmentTrialCard: some View {
+        let trial = model.attachmentTrial
+        let limit = AttachmentTrial.limit
+        return Surface {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Label("Gmail attachments", systemImage: "paperclip")
+                        .font(.system(size: 14, weight: .semibold))
+                    Spacer()
+                    Text("\(trial.entries.count) of \(limit)").font(.callout.monospacedDigit())
+                }
+                ProgressView(value: Double(trial.entries.count), total: Double(limit))
+                Text(trial.isComplete ? "Trial complete" : "Counts each file once Gmail shows it attached to your draft.")
+                    .font(.caption).foregroundStyle(.secondary)
+                HStack(spacing: 24) {
+                    trialMetric("Used suggestion", trial.suggestedCount)
+                    trialMetric("Picked manually", trial.manualCount)
+                    if trial.unclassifiedCount > 0 { trialMetric("Source unknown", trial.unclassifiedCount) }
+                }
+                if trial.entries.count > 0 {
+                    Text("Pretrained results shown for \(trial.pretrainedCount) attachments · \(trial.pretrainedSuggestedCount) picked from those results")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                if let milliseconds = trial.medianSuggestionMilliseconds {
+                    let seconds = (Double(milliseconds) / 1_000).formatted(.number.precision(.fractionLength(1)))
+                    Text("Median time to suggestions: \(seconds) s")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Divider()
+                Text(model.searchStatus).font(.caption).foregroundStyle(.secondary)
+                if let error = model.trialError {
+                    Label(error, systemImage: "exclamationmark.circle").font(.caption).foregroundStyle(.orange)
+                }
+            }
+        }
+    }
+
+    private func trialMetric(_ title: String, _ value: Int) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(value.formatted()).font(.title3.monospacedDigit().weight(.medium))
+            Text(title).font(.caption).foregroundStyle(.secondary)
         }
     }
 
@@ -217,9 +263,9 @@ struct MainView: View {
             }
             VStack(alignment: .leading, spacing: 12) {
                 Label("Your files stay yours", systemImage: "lock.shield").font(.system(size: 13, weight: .medium))
-                Text("Filely reads only folders you add. PDF and text document contents help with matching; other files can be found by name. Indexing stays on this Mac. Choosing a suggestion attaches that file to your draft.")
+                Text("Filely searches the folders you add. It reads text from PDFs, Office files, notebooks, and images on this Mac. Choosing a suggestion attaches that file to your draft.")
                     .font(.system(size: 12)).foregroundStyle(.secondary).lineSpacing(4)
-                Text("Added, edited, renamed, and removed files update in the background while Filely is running. Scanned PDFs and image contents aren’t read in this prototype.")
+                Text("Filely updates the index in the background as files change. It can also find files by name when it can’t read their contents.")
                     .font(.system(size: 11)).foregroundStyle(.secondary).lineSpacing(3)
                 if let note = model.indexingNote { Text(note).font(.system(size: 11)).foregroundStyle(.orange) }
             }.padding(.horizontal, 3)

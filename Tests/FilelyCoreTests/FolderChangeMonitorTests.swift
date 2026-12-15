@@ -127,9 +127,12 @@ final class FolderChangeMonitorTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: root) }
         let hidden = root.appendingPathComponent(".build", isDirectory: true)
         let dependency = root.appendingPathComponent("project/node_modules", isDirectory: true)
-        for directory in [hidden, dependency] {
+        let reports = root.appendingPathComponent("evaluation", isDirectory: true)
+        let manifest = root.appendingPathComponent(".filelyignore")
+        for directory in [hidden, dependency, reports] {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         }
+        try write("evaluation\n", to: manifest)
         var changes: [FolderChangeBatch] = []
         let monitor = FolderChangeMonitor(debounceInterval: 0.15) { changes.append($0) }
         XCTAssertTrue(monitor.setFolders([root]))
@@ -140,12 +143,15 @@ final class FolderChangeMonitorTests: XCTestCase {
         changes.removeAll()
         try write("Generated output", to: hidden.appendingPathComponent("output.txt"))
         try write("Dependency output", to: dependency.appendingPathComponent("output.txt"))
+        try write("Filely report", to: reports.appendingPathComponent("report.md"))
         try write("Excluded credential", to: root.appendingPathComponent("credentials.json"))
         try await Task.sleep(for: .milliseconds(800))
         XCTAssertTrue(changes.isEmpty)
         let visible = root.appendingPathComponent("notes.txt")
         try write("Visible", to: visible)
         try await waitUntil { changes.contains { $0.invalidatedPaths.contains(self.path(visible)) } }
+        try write("notes.txt\n", to: manifest)
+        try await waitUntil { changes.contains { $0.invalidatedPaths.contains(self.path(manifest)) } }
     }
 
     @MainActor

@@ -15,12 +15,12 @@ This is a prototype integration using macOS Accessibility. It does not install a
 
 ## Current behavior and limits
 
-- Detects native Open/Choose panels with file-list controls and Open/Cancel buttons; ignores Save panels and HTML dialogs. Button-name matching currently expects English.
-- Reads draft text only for the HTTPS `mail.google.com` origin. A recognized focused Compose surface is preferred; otherwise exactly one recognized Compose surface is required. Generic dialogs, inbox rows, and the full page are never used as fallback context. Multiple unfocused drafts invalidate cached intent.
-- Initial support is explicit Gmail Compose windows. Inline replies and incoming-thread context are not yet supported. A missing compose scope reports `Open one Gmail draft to get suggestions`.
-- Context is bounded to 14,000 characters and an 850-node traversal. It is not a structured Gmail integration: layout changes, inaccessible controls, empty drafts, and large drafts may reduce context quality.
-- Captured text comes from the Subject field and the labeled Message Body control. When the body has no aggregate value, only static text inside that specific editor is used. Compose headers and neighboring AI-helper fields are excluded.
-- Cache identity includes Chrome process, browser window, page URL, and window title. Context expires after 45 seconds. A native picker may hide the URL temporarily; a matching recent cache bridges that case. An observed non-Gmail URL always invalidates it.
+- Detects native Open/Choose panels with file-list controls and Open/Cancel buttons; ignores Save panels and HTML dialogs. Native AppKit Open panels can be recognized by their open-panel and action button identifiers in icon and list views. Older fallback layouts use English action names.
+- Reads draft text only for the HTTPS `mail.google.com` origin. A recognized focused Compose surface or labeled Message Body editor is preferred; otherwise a single visible draft surface is required. Generic dialogs, inbox rows, and the full page are never used as fallback context. Multiple unfocused drafts invalidate cached intent.
+- Named Compose dialogs and editors labeled Message Body are supported. This includes standalone compose windows and inline replies that expose the editor. The reply supplies its own draft text. Incoming thread text is outside the captured scope. A missing compose scope reports `Open one Gmail draft to get suggestions`.
+- Context is bounded to 14,000 characters and bounded accessibility-tree traversals. It is not a structured Gmail integration: layout changes, inaccessible controls, empty drafts, and large drafts may reduce context quality.
+- Captured text comes from the Subject field and the labeled Message Body control. When the body has no aggregate value, only static text inside that specific editor is used. Compose headers and neighboring AI-helper fields are excluded. Reply extraction skips Gmail quote subtrees and recognizable quoted-header lines before ranking draft text.
+- Only the focused Chrome window, or the verified host of its native sheet, can supply the active page. When Chrome also exposes an extension side panel, the primary web area is matched to the window’s origin. Cache identity includes Chrome process, browser window, page URL, and window title. Context expires after 45 seconds. A picker that hides a recently observed editor can retain the same draft if it was observed within five seconds of that picker opening. Ambiguous or visibly emptied drafts clear the cache. A native picker may hide the URL temporarily; a matching recent cache bridges that case. An observed non-Gmail URL always invalidates it.
 - No usable context means an empty suggestion state, not fabricated recommendations. The monitor reports `The attachment window is ready; message context is unavailable` when the picker is recognized but text is unavailable.
 - The monitor does not rank files. An empty ranking result is a distinct no-match state handled by the app.
 - Selecting requires a user click. Filely revalidates the picker, opens Go To Folder, sets and reads back the exact path, verifies selection, then presses the native Open button. Unsupported Accessibility layouts leave the normal chooser available with an actionable error.
@@ -39,7 +39,7 @@ swiftc -module-cache-path /tmp/filely-policy-module-cache Sources/Filely/Integra
 /tmp/filely-integration-policy-tests
 ```
 
-They cover origin spoofing, observed non-Gmail pages, modal URL loss, cross-window/thread changes, cache expiry, Open-versus-Save/dialog classification, and transient-lookup sequences including recovery, cancellation, changed windows, retry exhaustion, and timeouts. They do not establish live Chrome compatibility.
+They cover synthetic standalone/inline editor trees, sibling drafts, quote exclusion, toolbar identity, origin spoofing, observed non-Gmail pages, modal URL loss, cross-window/thread changes, cache expiry, Open-versus-Save/dialog classification, and transient-lookup sequences including recovery, cancellation, changed windows, retry exhaustion, and timeouts. They do not establish live Chrome compatibility.
 
 ## Live verification checklist
 

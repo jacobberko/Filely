@@ -12,7 +12,8 @@ if [[ -z "${DEVELOPER_DIR:-}" && -d /Applications/Xcode.app/Contents/Developer ]
     export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 fi
 
-cache_root="$project_root/.build-cache"
+cache_root="${FILELY_BUILD_CACHE:-$project_root/.build-cache}"
+scratch_root="${FILELY_SWIFT_SCRATCH:-$project_root/.build}"
 build_root="$project_root/build"
 export CLANG_MODULE_CACHE_PATH="$cache_root/clang"
 export SWIFTPM_MODULECACHE_OVERRIDE="$cache_root/swift"
@@ -22,7 +23,7 @@ mkdir -p "$CLANG_MODULE_CACHE_PATH" "$SWIFTPM_MODULECACHE_OVERRIDE" \
 swift_options=(
     --build-system native
     --package-path "$project_root"
-    --scratch-path "$project_root/.build"
+    --scratch-path "$scratch_root"
     --cache-path "$cache_root/packages"
     --config-path "$cache_root/configuration"
     --security-path "$cache_root/security"
@@ -63,6 +64,8 @@ rm -rf -- "$build_root/Filely-staging.app"
 mkdir -p "$staging/Contents/MacOS" "$staging/Contents/Resources"
 /usr/bin/install -m 755 "$binary" "$staging/Contents/MacOS/Filely"
 /usr/bin/install -m 644 "$project_root/Resources/Info.plist" "$staging/Contents/Info.plist"
+
+/usr/bin/install -m 644 "$project_root/scripts/pretrained_search.py" "$staging/Contents/Resources/pretrained_search.py"
 
 shopt -s dotglob nullglob
 for resource in "$project_root/Resources/"*; do

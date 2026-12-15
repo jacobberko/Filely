@@ -51,7 +51,7 @@ struct SuggestionsView: View {
             }
             HStack(spacing: 5) {
                 Image(systemName: model.isDemo ? "play.circle" : "lock").font(.system(size: 9))
-                Text(model.isDemo ? "Demo · sample files only" : "Matched privately on your Mac").font(.system(size: 10))
+                Text(model.isDemo ? "Demo · sample files only" : (model.suggestionSource.map { "\($0) · On your Mac" } ?? "Matched privately on your Mac")).font(.system(size: 10))
                 Spacer()
                 Button { model.showMainWindow?() } label: { Image(systemName: "gearshape").font(.system(size: 11)) }
                     .buttonStyle(.plain).help("Open Filely")
@@ -83,7 +83,7 @@ struct SuggestionsView: View {
             if (model.isRanking && model.suggestions.isEmpty) || (model.isIndexing && model.files.isEmpty && !model.isDemo) {
                 emptyState("Finding a good fit", detail: "Matching this email with your files…", symbol: "sparkle.magnifyingglass", loading: true)
             } else if model.context == nil {
-                emptyState("A little more context", detail: "Open one Gmail compose draft before clicking Attach. If Chrome hasn’t shared its text yet, close the picker and try again.", symbol: "text.bubble")
+                emptyState("A little more context", detail: "Type a few words about the attachment in your Gmail draft or reply, then open the paperclip again.", symbol: "text.bubble")
             } else if model.files.isEmpty && !model.isDemo {
                 emptyState("Add your files first", detail: "Choose a folder for Filely to search, then try this attachment again.", symbol: "folder.badge.plus")
                 Button("Choose a folder…") { model.showMainWindow?(); model.chooseFolder() }.buttonStyle(.glass).frame(maxWidth: .infinity)

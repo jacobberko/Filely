@@ -48,7 +48,7 @@ final class DemoController: ObservableObject {
         ]
         for (name, text, days) in documents {
             let url = folder.appendingPathComponent(name)
-            try writePDF(text: "FILER DEMO · SAMPLE DOCUMENT\n\n" + text, to: url)
+            try writePDF(text: "FILELY DEMO · SAMPLE DOCUMENT\n\n" + text, to: url)
             try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-days * 86_400)], ofItemAtPath: url.path)
         }
         return folder

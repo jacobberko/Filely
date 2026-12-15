@@ -30,6 +30,10 @@ final class AppModel: ObservableObject {
     @Published var isIndexing = false
     @Published var isWatchingFiles = false
     @Published var lastIndexedAt: Date?
+    @Published private(set) var searchStatus = "Preparing local search"
+    @Published private(set) var attachmentTrial = AttachmentTrial()
+    @Published private(set) var trialError: String?
+    @Published private(set) var suggestionSource: String?
     @Published var isRanking = false
     @Published var isSelecting = false
     @Published var isTrusted = PickerMonitor.isTrusted
@@ -53,6 +57,11 @@ final class AppModel: ObservableObject {
     let monitor = PickerMonitor()
     private var permissionTimer: Timer?
     private var rankingTask: Task<Void, Never>?
+    private let pretrainedSearch = PretrainedSearch()
+    private var pretrainedIndexTask: Task<Void, Never>?
+    private var corpusRevision = 0
+    private var requestedRevision: Int?
+    private var readyRevision: Int?
     private var indexTask: Task<Void, Never>?
     private var refreshQueue = IndexRefreshQueue()
     private var folderIndexes: [String: IndexResult] = [:]
@@ -78,6 +87,21 @@ final class AppModel: ObservableObject {
     }
 
     init() {
+        do { attachmentTrial = try AttachmentTrial.load() }
+        catch { trialError = "Filely couldn’t read the attachment count. " + error.localizedDescription }
+        monitor.isTrackingAttachments = !attachmentTrial.isComplete
+        monitor.onConfirmedAttachment = { [weak self] entries in
+            guard let self else { return false }
+            do {
+                self.attachmentTrial = try AttachmentTrial.record(entries)
+                self.trialError = nil
+                self.monitor.isTrackingAttachments = !self.attachmentTrial.isComplete
+                return true
+            } catch {
+                self.trialError = "Filely couldn’t save the attachment count. " + error.localizedDescription
+                return false
+            }
+        }
         restoreFolders()
         monitor.onContext = { [weak self] captured in
             guard let self, !self.isDemo else { return }
@@ -89,14 +113,18 @@ final class AppModel: ObservableObject {
                 let changed = self.picker?.id != session.id || self.picker?.context?.text != session.context?.text || self.picker?.context?.source != session.context?.source
                 self.picker = session
                 self.context = session.context
-                if changed { self.errorMessage = nil; self.recommend() }
+                if changed {
+                    self.errorMessage = nil
+                    self.clearSuggestions()
+                    if !self.isIndexing { self.prepareSearchIndex() }
+                    self.recommend()
+                }
                 if !self.isSelecting && self.dismissedPickerID != session.id { self.showSuggestionWindow?(session) }
             } else {
                 self.picker = nil
                 self.context = nil
-                self.suggestions = []
+                self.clearSuggestions()
                 self.dismissedPickerID = nil
-                self.rankingTask?.cancel()
                 self.hideSuggestionWindow?()
             }
         }
@@ -197,7 +225,11 @@ final class AppModel: ObservableObject {
     private func startNextRefresh() {
         guard indexTask == nil else { return }
         let work = refreshQueue.take(allowedRoots: folders.map(\.url))
-        guard !work.isEmpty else { isIndexing = false; return }
+        guard !work.isEmpty else {
+            isIndexing = false
+            prepareSearchIndex()
+            return
+        }
         let revision = indexRevision
         isIndexing = true
         indexTask = Task { [weak self] in
@@ -214,35 +246,130 @@ final class AppModel: ObservableObject {
             guard let self, !Task.isCancelled, self.indexRevision == revision else { return }
             self.lastIndexedAt = .now
             self.indexTask = nil
-            if self.picker != nil && !self.isSelecting && !self.isDemo { self.recommend() }
             self.startNextRefresh()
+            if self.picker != nil && !self.isSelecting && !self.isDemo && self.suggestions.isEmpty {
+                self.recommend()
+            }
         }
     }
 
     private func publishIndex() {
         var seen = Set<String>()
-        files = folders.flatMap { folderIndexes[$0.id]?.files ?? [] }.filter { seen.insert($0.id).inserted }
+        let updated = folders.flatMap { folderIndexes[$0.id]?.files ?? [] }.filter { seen.insert($0.id).inserted }
+        if updated != files {
+            files = updated
+            corpusRevision += 1
+            readyRevision = nil
+            if !isDemo {
+                suggestions.removeAll { !seen.contains($0.id) }
+                if let selectedSuggestion, !seen.contains(selectedSuggestion) {
+                    self.selectedSuggestion = suggestions.first?.id
+                }
+            }
+        }
         folders = folders.map { FolderSource(url: $0.url, fileCount: folderIndexes[$0.id]?.files.count ?? 0) }
         let notes = folders.compactMap { folderIndexes[$0.id]?.message }
         indexingNote = notes.isEmpty ? nil : notes.joined(separator: " ")
     }
 
-    func recommend() {
-        rankingTask?.cancel()
-        let captured = isDemo ? demoContext : picker?.context
-        guard let captured, !captured.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            suggestions = []; isRanking = false; return
+    /// Refreshes are coalesced after folder scans. A query only uses a worker
+    /// whose complete snapshot corresponds to the files currently in scope.
+    private func prepareSearchIndex() {
+        let revision = corpusRevision
+        guard requestedRevision != revision else { return }
+        if files.isEmpty && requestedRevision == nil && revision == 0 {
+            searchStatus = "Choose a folder to prepare local search."
+            return
         }
-        let candidates = isDemo ? demoFiles : files
+        requestedRevision = revision
+        readyRevision = nil
+        searchStatus = "Preparing pretrained search on this Mac"
+        pretrainedIndexTask?.cancel()
+        let snapshot = files
+        let worker = pretrainedSearch
+        pretrainedIndexTask = Task { [weak self] in
+            do {
+                try await worker.index(snapshot, revision: revision)
+                guard let self, !Task.isCancelled, self.corpusRevision == revision else { return }
+                self.readyRevision = revision
+                self.searchStatus = snapshot.isEmpty ? "Choose a folder to prepare local search." : "Pretrained search ready"
+                if self.picker != nil && !self.isSelecting && !self.isDemo && self.suggestions.isEmpty {
+                    self.recommend()
+                }
+            } catch {
+                guard let self, !Task.isCancelled, self.corpusRevision == revision else { return }
+                self.requestedRevision = nil // Retry on a subsequent session or folder refresh.
+                self.searchStatus = "Standard search available. " + error.localizedDescription
+            }
+        }
+    }
+
+    private func clearSuggestions() {
+        rankingTask?.cancel()
+        suggestions = []
+        selectedSuggestion = nil
+        suggestionSource = nil
+        isRanking = false
+    }
+
+    func recommend() {
+        // Keep visible rows stable for the lifetime of a picker, including mouse
+        // clicks, keyboard navigation and Quick Look during a background refresh.
+        guard suggestions.isEmpty else { return }
+        rankingTask?.cancel()
+        let demo = isDemo
+        let sessionID = picker?.id
+        let captured = demo ? demoContext : picker?.context
+        guard let captured, !captured.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              demo || (isEnabled && dismissedPickerID != sessionID) else {
+            isRanking = false
+            return
+        }
+        let candidates = demo ? demoFiles : files
+        guard !candidates.isEmpty else { isRanking = false; return }
+        let revision = corpusRevision
+        let usePretrained = !demo && readyRevision == revision
+        let worker = pretrainedSearch
         isRanking = true
         rankingTask = Task { [weak self] in
-            let ranked = await Task.detached(priority: .userInitiated) {
-                FileRanker().rank(files: candidates, context: captured, limit: 3)
+            let reserved = await Task.detached(priority: .userInitiated) {
+                FileRanker().rank(files: candidates, context: captured, limit: demo ? 3 : 10)
             }.value
-            guard let self, !Task.isCancelled else { return }
+            guard !Task.isCancelled else { return }
+            var ranked = Array(reserved.prefix(3))
+            var didUsePretrained = false
+            var workerError: Error?
+            if usePretrained {
+                do {
+                    let hits = try await worker.rank(query: captured.text, appIDs: reserved.map(\.id), revision: revision)
+                    let byID = Dictionary(uniqueKeysWithValues: candidates.map { ($0.id, $0) })
+                    ranked = try hits.map { hit in
+                        guard let file = byID[hit.id] else { throw PretrainedSearch.Failure.invalidReply }
+                        return FileSuggestion(file: file, score: hit.score, reason: "Matched to your draft on this Mac")
+                    }
+                    didUsePretrained = true
+                } catch {
+                    workerError = error
+                }
+            }
+            guard let self, !Task.isCancelled, self.isDemo == demo,
+                  demo || (self.picker?.id == sessionID && self.corpusRevision == revision &&
+                           self.dismissedPickerID != sessionID && !self.isSelecting) else { return }
+            if let workerError {
+                self.readyRevision = nil
+                self.requestedRevision = nil
+                self.searchStatus = "Standard search available. " + workerError.localizedDescription
+            }
             self.suggestions = ranked
             self.selectedSuggestion = ranked.first?.id
+            self.suggestionSource = demo ? nil : (didUsePretrained ? "Pretrained search" : "Standard search")
             self.isRanking = false
+            if !demo, let sessionID, !ranked.isEmpty {
+                self.monitor.suggestionsShown(in: sessionID, usedPretrained: didUsePretrained)
+            }
+            if workerError != nil && !self.isIndexing && !ranked.isEmpty {
+                self.prepareSearchIndex()
+            }
         }
     }
 
@@ -255,6 +382,7 @@ final class AppModel: ObservableObject {
             return
         }
         guard let picker else { return }
+        rankingTask?.cancel()
         isSelecting = true
         errorMessage = nil
         // Relinquish the nonactivating panel's keyboard focus before Chrome's
@@ -277,10 +405,11 @@ final class AppModel: ObservableObject {
 
     func dismissSuggestions() {
         if isDemo { endDemo() }
-        else { dismissedPickerID = picker?.id; hideSuggestionWindow?() }
+        else { dismissedPickerID = picker?.id; rankingTask?.cancel(); hideSuggestionWindow?() }
     }
 
     func beginDemo(files: [IndexedFile], text: String) {
+        clearSuggestions()
         isDemo = true
         demoSelectionName = nil
         monitor.stop()
@@ -295,7 +424,7 @@ final class AppModel: ObservableObject {
     func endDemo() {
         isDemo = false; demoFiles = []; demoContext = nil
         demoSelectionName = nil
-        context = nil; suggestions = []; picker = nil
+        context = nil; clearSuggestions(); picker = nil
         hideSuggestionWindow?()
         updateMonitoring()
     }

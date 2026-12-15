@@ -40,6 +40,46 @@ struct IntegrationPolicyTests {
         expect(!PickerPolicy.isOpenPickerCandidate(role: "AXSheet", buttonTitles: ["Open", "Cancel"], containsFileList: false), "generic confirmation dialog rejected")
         expect(!PickerPolicy.isOpenPickerCandidate(role: "AXDialog", buttonTitles: ["Open", "Cancel"], containsFileList: true), "HTML dialog rejected")
         expect(!PickerPolicy.isOpenPickerCandidate(role: "AXSheet", buttonTitles: ["Open"], containsFileList: true), "incomplete chooser evidence rejected")
+        expect(PickerPolicy.isIdentifiedOpenPanel(role: "AXSheet", identifier: "open-panel", hasDefault: true, hasCancel: true), "native icon view works even with sidebar hidden and localized buttons")
+        expect(!PickerPolicy.isIdentifiedOpenPanel(role: "AXGroup", identifier: "open-panel", hasDefault: true, hasCancel: true), "web controls cannot identify themselves as native panels")
+        expect(!PickerPolicy.isIdentifiedOpenPanel(role: "AXSheet", identifier: "save-panel", hasDefault: true, hasCancel: true), "native Save panel remains ineligible")
+        expect(!PickerPolicy.isIdentifiedOpenPanel(role: "AXSheet", identifier: "open-panel", hasDefault: false, hasCancel: true), "incomplete native control pair does not identify a picker")
+        expect(PickerPolicy.isMessageEditor(role: "AXTextArea", labels: ["Message Body"]), "Gmail reply body without a named Compose dialog")
+        expect(PickerPolicy.isMessageEditor(role: "AXTextField", labels: [" message body "]), "standalone Chrome compose editor")
+        expect(!PickerPolicy.isMessageEditor(role: "AXStaticText", labels: ["Message Body"]), "message history cannot masquerade as an editable draft")
+        expect(!PickerPolicy.isMessageEditor(role: "AXTextArea", labels: ["Search message body"]), "search and helper controls cannot enter a draft")
+        // Chrome in standalone compose exposes Subject and Message Body below
+        // ordinary wrappers; inline replies can have only the second control.
+        let branches = ["page": ["thread", "standalone"], "thread": ["oldMessage"], "standalone": ["subject", "body"],
+                        "namedCompose": ["nestedCompose", "body"], "reply": ["body"], "sidebar": ["otherBody"]]
+        func scan(_ roots: [String]) -> [String] {
+            PickerPolicy.scanDrafts(roots: roots, kind: { id in
+                if ["body", "namedCompose", "nestedCompose", "otherBody"].contains(id) { return .draft }
+                return id == "sidebar" || branches[id] == nil ? .leaf : .branch
+            }, children: { branches[$0] ?? [] }, withinBudget: { true }).drafts
+        }
+        expect(scan(["page"]) == ["body"], "standalone fixture resolves Message Body without Compose wrapper")
+        expect(scan(["reply", "thread", "sidebar"]) == ["body"], "inline fixture searches only the reply, ignoring thread text and other web areas")
+        expect(scan(["namedCompose"]) == ["namedCompose"], "Chrome's nested groups count as a single composer")
+        expect(scan(["namedCompose", "reply"]).count == 2, "standalone reply plus a compose draft are ambiguous without focus")
+        expect(PickerPolicy.unquotedBody("Here's my worksheet.\n\nOn Sun, Nov 22, Alex wrote:\nPrivate old message") == "Here's my worksheet.\n", "reply capture drops Gmail's quoted history")
+        expect(PickerPolicy.unquotedBody("I wrote: the slides are ready.") == "I wrote: the slides are ready.", "ordinary authored prose stays in the draft")
+        let replyFixture: [String: PickerPolicy.BodyNode<String>] = [
+            "authored": .children(["request"]), "request": .text("Please attach the lab worksheet."),
+            "gmail_quote": .quoted, "oldMessage": .text("An unrelated previous attachment.")
+        ]
+        var readBodyNodes = [String]()
+        let reply = PickerPolicy.authoredBody(aggregate: "Please attach the lab worksheet. An unrelated previous attachment.",
+            children: ["authored", "gmail_quote"], inspect: { id in readBodyNodes.append(id); return replyFixture[id]! },
+            withinBudget: { true })
+        expect(reply == "Please attach the lab worksheet." && !readBodyNodes.contains("oldMessage"), "inline fixture excludes quote nested inside editor even when aggregate contains history")
+        expect(PickerPolicy.isEditorToolbar(hasAttachFiles: true, editorCount: 1, matchesBody: true), "inline editor can use its own paperclip toolbar")
+        expect(!PickerPolicy.isEditorToolbar(hasAttachFiles: true, editorCount: 2, matchesBody: true), "thread-wide ancestor cannot combine two editors with an attach button")
+        expect(!PickerPolicy.isEditorToolbar(hasAttachFiles: true, editorCount: 1, matchesBody: false), "another editor's toolbar cannot scope a draft")
+        expect(PickerPolicy.canBridgeHiddenDraft(pickerOpen: true, observedAmbiguity: false, ageAtOpen: 1.5), "a just-observed draft can survive a hidden modal subtree")
+        expect(!PickerPolicy.canBridgeHiddenDraft(pickerOpen: true, observedAmbiguity: true, ageAtOpen: 1.5), "ambiguous drafts invalidate modal context")
+        expect(!PickerPolicy.canBridgeHiddenDraft(pickerOpen: false, observedAmbiguity: false, ageAtOpen: 1.5), "a closed composer cannot keep context")
+        expect(!PickerPolicy.canBridgeHiddenDraft(pickerOpen: true, observedAmbiguity: false, ageAtOpen: 12), "old pre-picker samples cannot enter a new picker")
         expect(PickerPolicy.isModernGoToField(fieldIdentifier: "PathTextField", ancestorIdentifiers: ["GoToWindow"], belongsToPicker: true), "macOS 27 Go To path field accepted without a Go button")
         expect(!PickerPolicy.isModernGoToField(fieldIdentifier: "PathTextField", ancestorIdentifiers: ["GoToWindow"], belongsToPicker: false), "another panel's Go To field rejected")
         expect(!PickerPolicy.isModernGoToField(fieldIdentifier: "SearchField", ancestorIdentifiers: ["GoToWindow"], belongsToPicker: true), "search field cannot receive a file path")
