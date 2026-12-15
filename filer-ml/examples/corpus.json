@@ -1,0 +1,135 @@
+{
+  "schema_version": 1,
+  "metadata": {
+    "purpose": "Hand-authored fictional smoke fixture; not a research benchmark",
+    "private": false
+  },
+  "docs": [
+    {
+      "id": "resume-word",
+      "name": "Maya Chen Resume.docx",
+      "text": "Maya Chen software engineer. Backend development and machine learning. Editable resume.",
+      "extension": "docx",
+      "folder": "Fictional examples",
+      "modified_at": "2026-01-01T00:00:00Z",
+      "group_id": "resume-word"
+    },
+    {
+      "id": "resume-pdf",
+      "name": "Maya Chen Resume.pdf",
+      "text": "Maya Chen software engineer. Backend development and machine learning. Resume exported for sharing.",
+      "extension": "pdf",
+      "folder": "Fictional examples",
+      "modified_at": "2026-01-01T00:00:00Z",
+      "group_id": "resume-pdf"
+    },
+    {
+      "id": "hw3",
+      "name": "CS400 HW3 Questions.pdf",
+      "text": "CS400 homework 3 assignment questions. Implement a neural classifier and report validation accuracy.",
+      "extension": "pdf",
+      "folder": "Fictional examples",
+      "modified_at": "2026-01-01T00:00:00Z",
+      "group_id": "hw3"
+    },
+    {
+      "id": "hw3-solutions",
+      "name": "CS400 HW3 Solutions.pdf",
+      "text": "Solutions for CS400 homework 3. Worked answers for the neural classifier assignment.",
+      "extension": "pdf",
+      "folder": "Fictional examples",
+      "modified_at": "2026-01-01T00:00:00Z",
+      "group_id": "hw3-solutions"
+    },
+    {
+      "id": "hw2",
+      "name": "CS400 HW2 Questions.pdf",
+      "text": "CS400 homework 2 questions about logistic regression.",
+      "extension": "pdf",
+      "folder": "Fictional examples",
+      "modified_at": "2026-01-01T00:00:00Z",
+      "group_id": "hw2"
+    },
+    {
+      "id": "paper",
+      "name": "2310.12345.pdf",
+      "text": "Full research article: learning compact file representations using contrastive learning. Methods, experiments, related work, appendix.",
+      "extension": "pdf",
+      "folder": "Fictional examples",
+      "modified_at": "2026-01-01T00:00:00Z",
+      "group_id": "paper"
+    },
+    {
+      "id": "report",
+      "name": "Contrastive Learning Course Report.pdf",
+      "text": "A short course report summarizing the research article about compact file representations.",
+      "extension": "pdf",
+      "folder": "Fictional examples",
+      "modified_at": "2026-01-01T00:00:00Z",
+      "group_id": "report"
+    },
+    {
+      "id": "proposal-a",
+      "name": "Garden Project Proposal.pdf",
+      "text": "Proposal for a community garden and outdoor learning area.",
+      "extension": "pdf",
+      "folder": "Fictional examples",
+      "modified_at": "2026-01-01T00:00:00Z",
+      "group_id": "proposal-a"
+    },
+    {
+      "id": "proposal-b",
+      "name": "Transit Project Proposal.pdf",
+      "text": "Proposal to improve transit arrival predictions.",
+      "extension": "pdf",
+      "folder": "Fictional examples",
+      "modified_at": "2026-01-01T00:00:00Z",
+      "group_id": "proposal-b"
+    },
+    {
+      "id": "lecture",
+      "name": "Lecture 17 Unit Testing.pdf",
+      "text": "Lecture 17: unit testing, assertions, test fixtures and regression tests.",
+      "extension": "pdf",
+      "folder": "Fictional examples",
+      "modified_at": "2026-01-01T00:00:00Z",
+      "group_id": "lecture"
+    },
+    {
+      "id": "fuzzing",
+      "name": "Lecture 17 Fuzzing.pdf",
+      "text": "Lecture 17: fuzzing software and discovering unexpected failures.",
+      "extension": "pdf",
+      "folder": "Fictional examples",
+      "modified_at": "2026-01-01T00:00:00Z",
+      "group_id": "fuzzing"
+    },
+    {
+      "id": "screenshot",
+      "name": "Screenshot 2025-02-10 at 10.30 AM.png",
+      "text": "",
+      "extension": "png",
+      "folder": "Fictional examples",
+      "modified_at": "2026-01-01T00:00:00Z",
+      "group_id": "screenshot"
+    },
+    {
+      "id": "archive-old",
+      "name": "robotics_hw2.zip",
+      "text": "",
+      "extension": "zip",
+      "folder": "Fictional examples",
+      "modified_at": "2026-01-01T00:00:00Z",
+      "group_id": "archive-old"
+    },
+    {
+      "id": "archive-new",
+      "name": "robotics_hw2_updated.zip",
+      "text": "",
+      "extension": "zip",
+      "folder": "Fictional examples",
+      "modified_at": "2026-01-01T00:00:00Z",
+      "group_id": "archive-new"
+    }
+  ]
+}

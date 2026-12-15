@@ -1,0 +1,69 @@
+{
+  "schema_version": 1,
+  "split": "dev",
+  "label_source": "developer-authored fictional smoke cases",
+  "cases": [
+    {
+      "id": "SMOKE-01",
+      "query": "Please attach the editable Word version of my software engineering resume.",
+      "expected_outcome": "single-file",
+      "relevant_ids": [
+        "resume-word"
+      ],
+      "label_confirmed": true,
+      "group_id": "resume",
+      "split": "dev"
+    },
+    {
+      "id": "SMOKE-02",
+      "query": "Please attach the CS400 homework 3 questions, not the solutions.",
+      "expected_outcome": "single-file",
+      "relevant_ids": [
+        "hw3"
+      ],
+      "label_confirmed": true,
+      "group_id": "coursework",
+      "split": "dev"
+    },
+    {
+      "id": "SMOKE-03",
+      "query": "I need lecture 17 unit testing slides, not the fuzzing lecture.",
+      "expected_outcome": "single-file",
+      "relevant_ids": [
+        "lecture"
+      ],
+      "label_confirmed": true,
+      "group_id": "lectures",
+      "split": "dev"
+    },
+    {
+      "id": "SMOKE-04",
+      "query": "Please attach the screenshot from February 10, 2025 at 10:30 AM.",
+      "expected_outcome": "single-file",
+      "relevant_ids": [
+        "screenshot"
+      ],
+      "label_confirmed": true,
+      "group_id": "screenshots",
+      "split": "dev"
+    },
+    {
+      "id": "SMOKE-05",
+      "query": "Please attach the project proposal we discussed.",
+      "expected_outcome": "clarify",
+      "relevant_ids": [],
+      "label_confirmed": true,
+      "group_id": "proposals",
+      "split": "dev"
+    },
+    {
+      "id": "SMOKE-06",
+      "query": "Please attach the fictional Blue Lantern retreat itinerary for February 2028.",
+      "expected_outcome": "no-match",
+      "relevant_ids": [],
+      "label_confirmed": true,
+      "group_id": "absence",
+      "split": "dev"
+    }
+  ]
+}
