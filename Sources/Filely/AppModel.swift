@@ -61,7 +61,13 @@ final class AppModel: ObservableObject {
     private var pretrainedIndexTask: Task<Void, Never>?
     private var corpusRevision = 0
     private var requestedRevision: Int?
-    private var readyRevision: Int?
+    /// Publish the native shortlist and its matching worker revision together.
+    private struct ReadySearch: Sendable {
+        let revision: Int
+        let shortlist: PreparedFileRanker
+        let filesByID: [String: IndexedFile]
+    }
+    private var readySearch: ReadySearch?
     private var indexTask: Task<Void, Never>?
     private var refreshQueue = IndexRefreshQueue()
     private var folderIndexes: [String: IndexResult] = [:]
@@ -259,7 +265,7 @@ final class AppModel: ObservableObject {
         if updated != files {
             files = updated
             corpusRevision += 1
-            readyRevision = nil
+            readySearch = nil
             if !isDemo {
                 suggestions.removeAll { !seen.contains($0.id) }
                 if let selectedSuggestion, !seen.contains(selectedSuggestion) {
@@ -282,7 +288,7 @@ final class AppModel: ObservableObject {
             return
         }
         requestedRevision = revision
-        readyRevision = nil
+        readySearch = nil
         searchStatus = "Preparing pretrained search on this Mac"
         pretrainedIndexTask?.cancel()
         let snapshot = files
@@ -290,8 +296,16 @@ final class AppModel: ObservableObject {
         pretrainedIndexTask = Task { [weak self] in
             do {
                 try await worker.index(snapshot, revision: revision)
+                guard !Task.isCancelled, self?.corpusRevision == revision else { return }
+                // Only pay the preparation cost when the local ML worker is available.
+                // BGE and MiniLM already do semantic retrieval and reranking on this path.
+                let prepared = await Task.detached(priority: .utility) {
+                    ReadySearch(revision: revision,
+                                shortlist: PreparedFileRanker(files: snapshot, semanticReranking: false),
+                                filesByID: Dictionary(uniqueKeysWithValues: snapshot.map { ($0.id, $0) }))
+                }.value
                 guard let self, !Task.isCancelled, self.corpusRevision == revision else { return }
-                self.readyRevision = revision
+                self.readySearch = prepared
                 self.searchStatus = snapshot.isEmpty ? "Choose a folder to prepare local search." : "Pretrained search ready"
                 if self.picker != nil && !self.isSelecting && !self.isDemo && self.suggestions.isEmpty {
                     self.recommend()
@@ -328,23 +342,23 @@ final class AppModel: ObservableObject {
         let candidates = demo ? demoFiles : files
         guard !candidates.isEmpty else { isRanking = false; return }
         let revision = corpusRevision
-        let usePretrained = !demo && readyRevision == revision
+        let prepared = !demo && readySearch?.revision == revision ? readySearch : nil
         let worker = pretrainedSearch
         isRanking = true
         rankingTask = Task { [weak self] in
-            let reserved = await Task.detached(priority: .userInitiated) {
-                FileRanker().rank(files: candidates, context: captured, limit: demo ? 3 : 10)
-            }.value
-            guard !Task.isCancelled else { return }
-            var ranked = Array(reserved.prefix(3))
+            var ranked: [FileSuggestion] = []
             var didUsePretrained = false
             var workerError: Error?
-            if usePretrained {
+            if let prepared {
+                let reserved = await Task.detached(priority: .userInitiated) {
+                    prepared.shortlist.rank(context: captured, limit: 10).map(\.id)
+                }.value
+                guard !Task.isCancelled, self?.corpusRevision == revision else { return }
                 do {
-                    let hits = try await worker.rank(query: captured.text, appIDs: reserved.map(\.id), revision: revision)
-                    let byID = Dictionary(uniqueKeysWithValues: candidates.map { ($0.id, $0) })
+                    let hits = try await worker.rank(query: captured.text, appIDs: reserved, revision: revision,
+                                                     now: Date().timeIntervalSince1970)
                     ranked = try hits.map { hit in
-                        guard let file = byID[hit.id] else { throw PretrainedSearch.Failure.invalidReply }
+                        guard let file = prepared.filesByID[hit.id] else { throw PretrainedSearch.Failure.invalidReply }
                         return FileSuggestion(file: file, score: hit.score, reason: "Matched to your draft on this Mac")
                     }
                     didUsePretrained = true
@@ -352,11 +366,19 @@ final class AppModel: ObservableObject {
                     workerError = error
                 }
             }
+            // An ML failure must still provide the usual native semantic ranking.
+            // The cached lexical shortlist is only an input to the worker.
+            if !didUsePretrained {
+                guard !Task.isCancelled, demo || self?.corpusRevision == revision else { return }
+                ranked = await Task.detached(priority: .userInitiated) {
+                    Array(FileRanker().rank(files: candidates, context: captured, limit: demo ? 3 : 10).prefix(3))
+                }.value
+            }
             guard let self, !Task.isCancelled, self.isDemo == demo,
                   demo || (self.picker?.id == sessionID && self.corpusRevision == revision &&
                            self.dismissedPickerID != sessionID && !self.isSelecting) else { return }
             if let workerError {
-                self.readyRevision = nil
+                self.readySearch = nil
                 self.requestedRevision = nil
                 self.searchStatus = "Standard search available. " + workerError.localizedDescription
             }

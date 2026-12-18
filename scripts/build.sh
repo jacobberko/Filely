@@ -67,6 +67,8 @@ mkdir -p "$staging/Contents/MacOS" "$staging/Contents/Resources"
 
 /usr/bin/install -m 644 "$project_root/scripts/pretrained_search.py" "$staging/Contents/Resources/pretrained_search.py"
 
+/usr/bin/install -m 644 "$project_root/scripts/attachment_intent.py" "$staging/Contents/Resources/attachment_intent.py"
+
 shopt -s dotglob nullglob
 for resource in "$project_root/Resources/"*; do
     name="$(basename -- "$resource")"

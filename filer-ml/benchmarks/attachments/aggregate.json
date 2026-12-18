@@ -1,0 +1,278 @@
+{
+  "description": "Counts for Finding the Right Attachment, December 2026. Single-user offline replay. No individual messages or files.",
+  "corpus_files": 4255,
+  "groups": {
+    "dev": "Development messages, one target per message",
+    "validation": "Separate messages, any matched attachment counts. Eight of nine had multiple attachments.",
+    "distinct": "Newest message per target",
+    "size": "Also matched local file size and modification-time check"
+  },
+  "inputs": {
+    "body": "Body only",
+    "subject": "Subject and body"
+  },
+  "variants": {
+    "base": "Original ML worker, same prepared Swift shortlist",
+    "final": "Revised worker at send time",
+    "nodate": "Extra recent-file channel disabled",
+    "early": "Extra recent-file channel five minutes before sending"
+  },
+  "metrics": {
+    "n": "Number of messages",
+    "pool": "Number with a target in the candidate pool",
+    "first": "Number with a target ranked first",
+    "top3": "Number with a target in the first three",
+    "gains": "New top-three hits compared with matched baseline",
+    "losses": "Lost top-three hits compared with matched baseline"
+  },
+  "counts": {
+    "devbody-base": {
+      "all": {
+        "n": 25,
+        "pool": 9,
+        "first": 4,
+        "top3": 6,
+        "gains": 0,
+        "losses": 0
+      },
+      "distinct": {
+        "n": 16,
+        "pool": 7,
+        "first": 3,
+        "top3": 4,
+        "gains": 0,
+        "losses": 0
+      },
+      "size": {
+        "n": 7,
+        "pool": 2,
+        "first": 0,
+        "top3": 1,
+        "gains": 0,
+        "losses": 0
+      }
+    },
+    "devbody-final": {
+      "all": {
+        "n": 25,
+        "pool": 20,
+        "first": 13,
+        "top3": 15,
+        "gains": 9,
+        "losses": 0
+      },
+      "distinct": {
+        "n": 16,
+        "pool": 12,
+        "first": 6,
+        "top3": 7,
+        "gains": 3,
+        "losses": 0
+      },
+      "size": {
+        "n": 7,
+        "pool": 7,
+        "first": 4,
+        "top3": 4,
+        "gains": 3,
+        "losses": 0
+      }
+    },
+    "devbody-early": {
+      "all": {
+        "n": 25,
+        "pool": 16,
+        "first": 8,
+        "top3": 11,
+        "gains": 5,
+        "losses": 0
+      },
+      "distinct": {
+        "n": 16,
+        "pool": 10,
+        "first": 3,
+        "top3": 5,
+        "gains": 1,
+        "losses": 0
+      },
+      "size": {
+        "n": 7,
+        "pool": 4,
+        "first": 1,
+        "top3": 1,
+        "gains": 0,
+        "losses": 0
+      }
+    },
+    "devbody-nodate": {
+      "all": {
+        "n": 25,
+        "pool": 15,
+        "first": 7,
+        "top3": 10,
+        "gains": 5,
+        "losses": 1
+      },
+      "distinct": {
+        "n": 16,
+        "pool": 9,
+        "first": 2,
+        "top3": 4,
+        "gains": 1,
+        "losses": 1
+      },
+      "size": {
+        "n": 7,
+        "pool": 3,
+        "first": 0,
+        "top3": 0,
+        "gains": 0,
+        "losses": 1
+      }
+    },
+    "devsubject-base": {
+      "all": {
+        "n": 25,
+        "pool": 10,
+        "first": 6,
+        "top3": 9,
+        "gains": 0,
+        "losses": 0
+      },
+      "distinct": {
+        "n": 16,
+        "pool": 7,
+        "first": 5,
+        "top3": 6,
+        "gains": 0,
+        "losses": 0
+      },
+      "size": {
+        "n": 7,
+        "pool": 2,
+        "first": 2,
+        "top3": 2,
+        "gains": 0,
+        "losses": 0
+      }
+    },
+    "devsubject-final": {
+      "all": {
+        "n": 25,
+        "pool": 21,
+        "first": 15,
+        "top3": 20,
+        "gains": 11,
+        "losses": 0
+      },
+      "distinct": {
+        "n": 16,
+        "pool": 13,
+        "first": 9,
+        "top3": 12,
+        "gains": 6,
+        "losses": 0
+      },
+      "size": {
+        "n": 7,
+        "pool": 6,
+        "first": 5,
+        "top3": 6,
+        "gains": 4,
+        "losses": 0
+      }
+    },
+    "devsubject-early": {
+      "all": {
+        "n": 25,
+        "pool": 19,
+        "first": 10,
+        "top3": 17,
+        "gains": 8,
+        "losses": 0
+      },
+      "distinct": {
+        "n": 16,
+        "pool": 12,
+        "first": 6,
+        "top3": 10,
+        "gains": 4,
+        "losses": 0
+      },
+      "size": {
+        "n": 7,
+        "pool": 4,
+        "first": 2,
+        "top3": 3,
+        "gains": 1,
+        "losses": 0
+      }
+    },
+    "devsubject-nodate": {
+      "all": {
+        "n": 25,
+        "pool": 18,
+        "first": 10,
+        "top3": 16,
+        "gains": 7,
+        "losses": 0
+      },
+      "distinct": {
+        "n": 16,
+        "pool": 11,
+        "first": 6,
+        "top3": 9,
+        "gains": 3,
+        "losses": 0
+      },
+      "size": {
+        "n": 7,
+        "pool": 3,
+        "first": 2,
+        "top3": 2,
+        "gains": 0,
+        "losses": 0
+      }
+    },
+    "validationbody-base": {
+      "all": {
+        "n": 9,
+        "pool": 3,
+        "first": 2,
+        "top3": 3,
+        "gains": 0,
+        "losses": 0
+      }
+    },
+    "validationbody-final": {
+      "all": {
+        "n": 9,
+        "pool": 5,
+        "first": 5,
+        "top3": 5,
+        "gains": 2,
+        "losses": 0
+      }
+    },
+    "validationsubject-base": {
+      "all": {
+        "n": 9,
+        "pool": 3,
+        "first": 2,
+        "top3": 3,
+        "gains": 0,
+        "losses": 0
+      }
+    },
+    "validationsubject-final": {
+      "all": {
+        "n": 9,
+        "pool": 6,
+        "first": 6,
+        "top3": 6,
+        "gains": 3,
+        "losses": 0
+      }
+    }
+  }
+}

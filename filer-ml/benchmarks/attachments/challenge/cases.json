@@ -1,0 +1,202 @@
+[
+  {
+    "id": "q01",
+    "query": "I've attached our rota so you can check who's watering the beds next weekend.",
+    "target": "dcad423a09b3f"
+  },
+  {
+    "id": "q02",
+    "query": "Can you send the version of our lease that both sides signed? The bank needs it by Friday.",
+    "target": "d649ea5056ded"
+  },
+  {
+    "id": "q03",
+    "query": "Here's the blank application you can fill out in Word before our first shift.",
+    "target": "d2ae84c6a998f"
+  },
+  {
+    "id": "q04",
+    "query": "I'm sending the map that shows where to hand off the baton along the river.",
+    "target": "dd32de1e1d5a2"
+  },
+  {
+    "id": "q05",
+    "query": "Could you pass along the transparent PNG of our logo for the dark background?",
+    "target": "d659dfe0e249c"
+  },
+  {
+    "id": "q06",
+    "query": "Here's the quiz on fractions for the students to take home. Please print one per kid.",
+    "target": "d13b241d7a2bb"
+  },
+  {
+    "id": "q07",
+    "query": "Attached is the receipt that shows we paid for both nights at the hotel.",
+    "target": "d39b222685960"
+  },
+  {
+    "id": "q08",
+    "query": "The deck from our beekeeping workshop is attached. You're welcome to edit the slides for your club.",
+    "target": "d5c81a8dd2235"
+  },
+  {
+    "id": "q09",
+    "query": "Could you share the Sunday departure times for the bus to the airport?",
+    "target": "df529a08a84c8"
+  },
+  {
+    "id": "q10",
+    "query": "I've included the raw responses from the apple tasting so you can run your own analysis.",
+    "target": "dc49a48048a58"
+  },
+  {
+    "id": "q11",
+    "query": "Sending the seating chart with the wheelchair spaces marked for tomorrow's show.",
+    "target": "d1f7e97b3232c"
+  },
+  {
+    "id": "q12",
+    "query": "Here's the copy of our article with the editor's comments still in it.",
+    "target": "de296ec4a1690"
+  },
+  {
+    "id": "q13",
+    "query": "I attached the spreadsheet breaking down how much we raised from each sponsor.",
+    "target": "df011820df1f7"
+  },
+  {
+    "id": "q14",
+    "query": "Can you send me the notebook that plots the lake temperature readings over time?",
+    "target": "d979b7e441943"
+  },
+  {
+    "id": "q15",
+    "query": "Here’s the spring menu with the prices we’re actually charging now. The old one was off by a dollar.",
+    "target": "de7b518b954a3"
+  },
+  {
+    "id": "q16",
+    "query": "I've attached the speaker bios for the people on our climate panel so you can introduce them.",
+    "target": "d304a54e45b62"
+  },
+  {
+    "id": "q17",
+    "query": "Mind sending the photo of the crack before they patched it?",
+    "target": "df54a22924e56"
+  },
+  {
+    "id": "q18",
+    "query": "I've attached the list of customers who opted out of the beta. Please take them off the mailing list.",
+    "target": "d5709a572a44b"
+  },
+  {
+    "id": "q19",
+    "query": "The invoice for the bike racks is attached. You'll see the balance we still owe at the bottom.",
+    "target": "d8e032062db89"
+  },
+  {
+    "id": "q20",
+    "query": "Here's the packing list for the overnight hike. Check what to bring if it rains.",
+    "target": "d6e29004da1ec"
+  },
+  {
+    "id": "q21",
+    "query": "I'm attaching the log from the run where the rover hit the wall.",
+    "target": "dc828ad3ddaa0"
+  },
+  {
+    "id": "q22",
+    "query": "Could you forward the overdue notices in Spanish so I can print them at the front desk?",
+    "target": "ddb49f5c09506"
+  },
+  {
+    "id": "q23",
+    "query": "Here's the script for the radio spot that only lasts fifteen seconds.",
+    "target": "d12c4b5a8575a"
+  },
+  {
+    "id": "q24",
+    "query": "Attached is our backup floor plan for the wedding in case we have to move everything inside.",
+    "target": "d10549154bb57"
+  },
+  {
+    "id": "q25",
+    "query": "Can you send the April timesheet for the night crew? Payroll is closing soon.",
+    "target": "d3e2f4ccf3c72"
+  },
+  {
+    "id": "q26",
+    "query": "I attached the form parents need to sign before kids can join the bird walk.",
+    "target": "d8e6a9bc2d979"
+  },
+  {
+    "id": "q27",
+    "query": "Here's the customer-facing writeup of the outage. Feel free to forward it to anyone affected.",
+    "target": "d99152e13cc37"
+  },
+  {
+    "id": "q28",
+    "query": "I've attached the firing schedule for the gas kiln so you can see when your mugs will be ready.",
+    "target": "df077db3c9511"
+  },
+  {
+    "id": "q29",
+    "query": "Could you send the recipe scaled up for sixty guests? I want to double-check the quantities.",
+    "target": "d14562c290990"
+  },
+  {
+    "id": "q30",
+    "query": "Here is the cancellation confirmation for my gym membership. Can you make sure billing stops?",
+    "target": "d50c86f0a9d6b"
+  },
+  {
+    "id": "q31",
+    "query": "I'm sending the editable budget for the mural project, with the grant money already factored in.",
+    "target": "db4b4b817370c"
+  },
+  {
+    "id": "q32",
+    "query": "Attached are the results from the doubles final, including the score of each set.",
+    "target": "d87c2cd4983ab"
+  },
+  {
+    "id": "q33",
+    "query": "Here's the recording transcript with everyone's names removed for the public archive.",
+    "target": "d1ccf604af994"
+  },
+  {
+    "id": "q34",
+    "query": "Can you send the proof for the back of the postcard? I need to check the mailing address.",
+    "target": "d053aa2c3992a"
+  },
+  {
+    "id": "q35",
+    "query": "I attached the sheet music for the alto part of our closing song.",
+    "target": "dbc8cf214a558"
+  },
+  {
+    "id": "q36",
+    "query": "This is the estimate from the plumber for replacing the entire pipe, as opposed to just sealing the leak.",
+    "target": "d46583880e3c3"
+  },
+  {
+    "id": "q37",
+    "query": "I'm attaching the test results for the well water we collected after the storm.",
+    "target": "d844bb485d01d"
+  },
+  {
+    "id": "q38",
+    "query": "Here's the list of titles that sold out at the fair so we can reorder.",
+    "target": "dfb3c8994152a"
+  },
+  {
+    "id": "q39",
+    "query": "Could you send over the headshot cropped into a square for my profile?",
+    "target": "da65471bf7772"
+  },
+  {
+    "id": "q40",
+    "query": "I've attached the stall assignments so you can see which vendors will be next to you.",
+    "target": "d9ed6a8a115dc"
+  }
+]

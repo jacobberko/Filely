@@ -29,12 +29,14 @@ final class PretrainedSearch: @unchecked Sendable {
         let `extension`: String
         let folder: String
         let text: String
+        let modified_at: Double
         init(_ file: IndexedFile) {
             id = file.id
             name = file.name
             self.extension = file.url.pathExtension.lowercased()
             folder = file.url.deletingLastPathComponent().lastPathComponent
             text = file.contentExcerpt
+            modified_at = file.modifiedAt.timeIntervalSince1970
         }
     }
 
@@ -46,6 +48,7 @@ final class PretrainedSearch: @unchecked Sendable {
         var app_ids: [String]?
         var extensions: [String]?
         var excluded_extensions: [String]?
+        var now: Double?
     }
 
     private struct Reply: Decodable {
@@ -84,12 +87,12 @@ final class PretrainedSearch: @unchecked Sendable {
         }
     }
 
-    func rank(query: String, appIDs: [String], revision: Int) async throws -> [RankedFile] {
+    func rank(query: String, appIDs: [String], revision: Int, now: Double? = nil) async throws -> [RankedFile] {
         try await perform {
             guard self.process?.isRunning == true, self.indexedRevision == revision else { throw Failure.unavailable }
             let format = AttachmentFormatIntent(query: query)
             let request = Request(op: "rank", query: query, app_ids: appIDs,
-                                  extensions: format.extensions, excluded_extensions: format.excludedExtensions)
+                                  extensions: format.extensions, excluded_extensions: format.excludedExtensions, now: now)
             let reply = try self.exchange(request, timeout: 10)
             guard let results = reply.results, results.count <= 3, Set(results.map(\.id)).count == results.count,
                   results.allSatisfy({ $0.score.isFinite }) else { throw Failure.invalidReply }

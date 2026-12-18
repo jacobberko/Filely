@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Filely — Find the right attachment for Gmail on your Mac</title>
+  <meta name="description" content="Filely suggests up to three files from folders on your Mac when you open the Gmail attachment picker in Chrome. Try the interactive sample or build the open-source app.">
+  <link rel="icon" href="filely.png">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="demo.js"></script>
+  <noscript><style>#toggle, #picker { display: none } .desktop { grid-template-columns: minmax(0, 430px); justify-content: center } .desktop .mail { display: block } </style></noscript>
+</head>
+<body>
+  <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <symbol id="clip" viewBox="0 0 24 24"><path d="M20 11.2 10.6 20.6a5.4 5.4 0 0 1-7.6-7.7L13.5 2.5a3.65 3.65 0 0 1 5.2 5.1L8.1 18.1a1.86 1.86 0 0 1-2.6-2.6L15 6"/></symbol>
+      <symbol id="down" viewBox="0 0 24 24"><path d="M12 2v13m-5-5 5 5 5-5M3 15v3a3 3 0 0 0 3 3h12a3 3 0 0 0 3-3v-3"/></symbol>
+      <symbol id="out" viewBox="0 0 24 24"><path d="M5 19 19 5M5 5h14v14"/></symbol>
+      <symbol id="eye" viewBox="0 0 24 24"><path d="M1.5 12q10.5-15 21 0-10.5 15-21 0Z"/><circle cx="12" cy="12" r="3.1"/></symbol>
+      <symbol id="tick" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+      <symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></symbol>
+      <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+      <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M4 15q-1 0-1-2V6q0-3 3-3h7q2 0 2 1"/></symbol>
+    </defs>
+  </svg>
+  <header class="wrap">
+    <a class="brand" href="./"><img src="filely.png" alt="" width="42" height="42">Filely</a>
+    <nav aria-label="Main">
+      <a href="#research">Research</a>
+      <a href="#install">Install</a>
+      <a href="https://github.com/jacobberko/Filely">GitHub <svg aria-hidden="true"><use href="#out"/></svg></a>
+    </nav>
+  </header>
+  <main>
+    <section class="hero wrap" aria-labelledby="headline">
+      <div class="intro">
+        <h1 id="headline">The right file.<br><span>Right here.</span></h1>
+        <p>Click the paperclip in Gmail. Filely uses your draft to suggest up to three attachments from folders you choose on your Mac.</p>
+        <div class="actions">
+          <a class="primary" href="#install"><svg aria-hidden="true"><use href="#down"/></svg>Get Filely for Mac</a>
+          <a class="link" href="Filely-Research.pdf">Read the paper <svg aria-hidden="true"><use href="#out"/></svg></a>
+        </div>
+        <small>macOS 26+ &nbsp;·&nbsp; Gmail in Chrome &nbsp;·&nbsp; Build from source</small>
+      </div>
+
+      <figure id="demo" aria-label="Interactive illustration of the Filely demo">
+        <div class="desktop">
+          <div class="mail window">
+            <div class="titlebar"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="caption">Sample draft</span></div>
+            <div class="letter">
+              <div class="sender"><span class="avatar">A</span><div>Alex · Draft<small>To Jamie</small></div></div>
+              <h2>Resume for our conversation</h2>
+              <p>Hi Jamie,</p>
+              <p>I’ve attached my <mark>latest software engineering resume as a PDF</mark> ahead of our conversation. I’d love to tell you more about my recent projects.</p>
+              <p>Thanks,<br>Alex</p>
+            </div>
+            <button id="toggle" aria-expanded="true" aria-controls="picker"><svg aria-hidden="true"><use href="#clip"/></svg><span>Hide file suggestions</span></button>
+          </div>
+
+          <form id="picker" class="window" aria-label="Sample file suggestions">
+            <div class="panel-heading">
+              <img src="filely.png" alt="" width="40" height="40">
+              <div><strong>Right here</strong><small>Filely · Sample email</small></div>
+              <button type="button" id="dismiss" aria-label="Dismiss suggestions"><svg aria-hidden="true"><use href="#close"/></svg></button>
+            </div>
+            <div class="context">
+              <div class="caption">Sample context</div>
+              I’ve attached my latest software engineering resume as a PDF ahead of our conversation.
+            </div>
+            <fieldset>
+              <legend class="caption">Suggested for you</legend>
+              <div id="files"></div>
+            </fieldset>
+            <button class="primary" id="choose" type="submit"><svg aria-hidden="true"><use href="#clip"/></svg><span>Choose sample file</span></button>
+            <small id="status" role="status">Use the eye icon to preview a file.</small>
+          </form>
+        </div>
+        <figcaption>Interactive illustration with fictional files. This page has no access to your email or files.</figcaption>
+        <noscript>Enable JavaScript to try the sample picker.</noscript>
+      </figure>
+    </section>
+
+    <section class="wrap split" id="research" aria-labelledby="question">
+      <div>
+        <div class="caption">Retrieval research</div>
+        <h2 id="question">Where does the right file get lost?</h2>
+        <p>In an offline replay of 25 emails from one person, Filely put the matching filename in the top three for 20 drafts, up from 9. Both versions used the subject and body. The paper explains how repeated files and timing affected this small development study.</p>
+        <div class="actions">
+          <a class="link" href="Filely-Research.pdf">Read the paper (PDF) <svg aria-hidden="true"><use href="#out"/></svg></a>
+          <a class="link" href="https://github.com/jacobberko/Filely/tree/main/filer-ml/benchmarks/attachments">Run the benchmark <svg aria-hidden="true"><use href="#out"/></svg></a>
+        </div>
+      </div>
+      <a class="report" href="Filely-Research.pdf">
+        <div class="caption">Independent technical report · PDF</div>
+        <h3>Finding the Right Attachment</h3>
+        <p>On-device retrieval and ranking for email drafts</p>
+        <div class="byline">Jacob Berko · December 2026 <svg aria-hidden="true"><use href="#out"/></svg></div>
+      </a>
+    </section>
+
+    <section class="wrap split" id="install" aria-labelledby="get">
+      <div>
+        <div class="caption">Open-source prototype</div>
+        <h2 id="get">Build Filely on your Mac.</h2>
+        <p>You’ll need macOS 26 or later and Xcode with the macOS 26 SDK or newer. The built-in demo works without a Gmail account or access to your folders.</p>
+        <a class="primary" href="https://github.com/jacobberko/Filely/archive/refs/heads/main.zip"><svg aria-hidden="true"><use href="#down"/></svg>Download source (.zip)</a>
+      </div>
+      <ol>
+        <li>
+          <h3>Unzip the download</h3>
+          <p>Keep the extracted <code>Filely-main</code> folder in Downloads. Open Xcode once to complete its setup.</p>
+        </li>
+        <li>
+          <h3>Install and open Filely</h3>
+          <p>Run these commands in Terminal. The installer builds Filely, puts it in <code>~/Applications</code> and opens it. It leaves any existing installation untouched.</p>
+          <div class="terminal">
+            <pre><code id="commands">cd "$HOME/Downloads/Filely-main" &amp;&amp;
+./scripts/install.sh</code></pre>
+            <button id="copy-commands" aria-label="Copy Terminal commands"><svg aria-hidden="true"><use href="#copy"/></svg><span aria-live="polite">Copy</span></button>
+          </div>
+        </li>
+        <li>
+          <h3>Try the demo or connect Gmail</h3>
+          <p>Click <strong>See it in action</strong> to try the fictional PDFs. To use Gmail in Chrome, choose a folder and grant Accessibility access so Filely can read the active draft and select the file you choose. Click the paperclip in a draft to see suggestions. You decide what to attach and when to send.</p>
+          <p>Standard search runs locally. For optional pretrained search, follow the <a class="link" href="https://github.com/jacobberko/Filely#try-the-ml-worker">ML setup instructions</a>.</p>
+        </li>
+      </ol>
+    </section>
+  </main>
+  <footer class="wrap">
+    <span><svg aria-hidden="true"><use href="#lock"/></svg> Matching runs on your Mac</span>
+    <a href="https://github.com/jacobberko/Filely">Filely on GitHub <svg aria-hidden="true"><use href="#out"/></svg></a>
+  </footer>
+  <dialog id="preview" aria-labelledby="preview-name">
+    <div class="titlebar">
+      <strong id="preview-name"></strong>
+      <form method="dialog"><button aria-label="Close preview"><svg aria-hidden="true"><use href="#close"/></svg></button></form>
+    </div>
+    <div class="paper">
+      <div class="caption">Filely demo · Sample document</div>
+      <p></p>
+    </div>
+  </dialog>
+</body>
+</html>

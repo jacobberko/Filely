@@ -17,6 +17,8 @@ os.environ.update(HF_HUB_OFFLINE='1', TRANSFORMERS_OFFLINE='1', HF_HUB_DISABLE_T
                   HF_HUB_DISABLE_PROGRESS_BARS='1', TOKENIZERS_PARALLELISM='false', DO_NOT_TRACK='1')
 os.umask(0o077)
 
+from attachment_intent import AttachmentIndex
+
 import numpy as np
 import torch
 from sentence_transformers import SentenceTransformer, CrossEncoder
@@ -95,6 +97,7 @@ class LiveSearch:
             self.indices[chunk.file_id].append(index)
         self.lexical = self.retrieval.BM25(docs)
         self.formats = {d['id']:d['extension'].casefold().lstrip('.') for d in docs}
+        self.intent = AttachmentIndex(docs)
         self.ready = True
         return {'count': len(docs), 'chunks': len(chunks), 'encoded': len(missing)}
 
@@ -108,6 +111,8 @@ class LiveSearch:
                     if (not formats or ext in formats) and ext not in excluded}
         if not query or not eligible:
             return []
+        plan = self.intent.plan(query, eligible, request.get('now'))
+        query = plan.query
         lexical = [row for row in self.lexical.rank(query) if row['id'] in eligible][:30]
         vector = self.encoder.encode(self.retrieval.EMBEDDING_QUERY_PREFIX + query, normalize_embeddings=True,
                                      show_progress_bar=False, convert_to_numpy=True)
@@ -120,7 +125,7 @@ class LiveSearch:
         dense.sort(key=lambda r:(-r['score'],r['id']))
         hybrid = self.retrieval.reciprocal_rank_fusion([lexical,dense[:30]], k=30)
         reserved = [fid for fid in request.get('app_ids',[]) if fid in eligible][:10]
-        pool = list(dict.fromkeys(reserved + [r['id'] for r in hybrid]))[:30]
+        pool = list(dict.fromkeys(plan.reserves + reserved + [r['id'] for r in hybrid]))[:30]
         indices = [i for fid in pool for i in selected[fid]]
         pairs = [(query, self.chunks[i].text) for i in indices]
         logits = self.reranker.predict(pairs, batch_size=16, convert_to_numpy=True, show_progress_bar=False)
@@ -130,7 +135,9 @@ class LiveSearch:
                 raise ValueError('Invalid reranking score')
             fid = self.chunks[i].file_id
             scores[fid] = max(float(logit), scores.get(fid, -np.inf))
-        return [{'id': fid, 'score': scores[fid]} for fid in sorted(scores, key=lambda fid:(-scores[fid],fid))[:3]]
+        order = plan.order(sorted(scores, key=lambda fid: (-scores[fid], fid)))
+        # Scores reflect the final ordering, even after promotions.
+        return [{'id': fid, 'score': float(len(order) - position)} for position, fid in enumerate(order)]
 
 
 def serve(config, cache):

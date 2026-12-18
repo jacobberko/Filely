@@ -1,0 +1,229 @@
+% Compile twice with pdflatex. No external figures or bibliography files.
+\documentclass[10pt,letterpaper,twocolumn]{article}
+\usepackage[margin=.78in,top=.83in,bottom=.86in,headheight=13pt,headsep=14pt,footskip=25pt]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb,booktabs,graphicx,tikz}
+\renewcommand{\rmdefault}{ptm}
+\usepackage{hyperref}
+\hypersetup{hidelinks,pdftitle={Finding the Right Attachment: On-Device Retrieval and Ranking for Email Drafts},pdfauthor={Jacob Berko},pdfsubject={Independent technical report, December 2026}}
+\definecolor{accent}{HTML}{14657A}
+\definecolor{steel}{HTML}{9AA7AB}
+\definecolor{rulegray}{HTML}{C5CDCE}
+\setlength{\columnsep}{.28in}
+\setlength{\parindent}{1em}
+\setlength{\parskip}{0pt}
+\setlength{\emergencystretch}{1em}
+\renewcommand{\arraystretch}{1.12}
+\makeatletter
+\def\ps@paper{\def\@oddhead{\vbox{\hbox to \textwidth{\footnotesize\scshape Filely\enspace /\enspace Independent Technical Report\hfil Jacob Berko\enspace $\cdot$\enspace December 2026}\vskip4pt\hrule height.35pt}}\let\@evenhead\@oddhead
+\def\@oddfoot{\hfil\small\thepage\hfil}\let\@evenfoot\@oddfoot}
+\renewcommand{\section}{\@startsection{section}{1}{0pt}{-10pt plus -2pt minus -1pt}{4pt}{\large\bfseries}}
+\renewcommand{\subsection}{\@startsection{subsection}{2}{0pt}{-8pt plus -2pt minus -1pt}{3pt}{\normalsize\bfseries}}
+\makeatother
+\pagestyle{paper}
+\newcommand{\lead}[1]{\par\smallskip\noindent\textbf{#1.}\enspace}
+\newcommand{\link}[2]{\href{#1}{\textcolor{accent}{#2}}}
+\newcommand{\tbl}[1]{\par\medskip\refstepcounter{table}\noindent{\small\textbf{Table \thetable.} #1\par}\smallskip}
+\newcommand{\fig}[1]{\par\smallskip\refstepcounter{figure}\noindent{\small\textbf{Figure \thefigure.} #1\par}\smallskip}
+\raggedbottom
+\begin{document}
+\twocolumn[{
+\centering
+\vspace*{4pt}
+{\fontsize{23}{26}\selectfont\bfseries Finding the Right Attachment\par}
+\vspace{4pt}
+{\fontsize{16}{19}\selectfont On-Device Retrieval and Ranking for Email Drafts\par}
+\vspace{12pt}
+{\large\bfseries Jacob Berko\par}
+\vspace{4pt}
+{\normalsize December 18, 2026\enspace $\cdot$\enspace Independent research report\par}
+\vspace{5pt}
+{\small\link{https://github.com/jacobberko/Filely}{github.com/jacobberko/Filely}\par}
+\vspace{18pt}
+}]
+\thispagestyle{plain}
+{\centering\large\bfseries Abstract\par}\vspace{5pt}
+{\small\noindent
+An email often describes what a file is for without naming it. We study Filely, a macOS application that retrieves local attachments from the draft a user is writing. We augment a lexical and neural retrieval pipeline with attachment-focused query selection, document-role cues, and recent edits. In an offline replay of 25 emails from one user against 4,255 files, the matching filename appeared in the first three suggestions for 20 messages, compared with 9 for the baseline, when both systems received the subject and body. Body-only hits rose from 6 to 15. On nine additional messages with different threads and targets, subject-and-body hits rose from 3 to 6 under an any-attachment criterion. A separate engineering experiment reduced median warm ranking latency by 74\% while preserving all 25 ordered top-three lists. The development set informed the ranking rules, and the time of sending approximated picker time. We quantify the sensitivity of the findings to these choices.\par}
+\section{Introduction}
+An applicant writes, “I've attached my r\'esum\'e.” The file may be named after the applicant, while a job description or a r\'esum\'e-writing guide may repeat the very term used in the email. In this setting, a high-scoring passage can belong to the wrong document. The cost of a poor suggestion includes the risk of sharing the wrong file.
+
+Filely presents at most three local suggestions beside the Gmail attachment picker in Chrome. A user can preview a file, ignore the suggestions, or use the normal picker. The application does not send messages. The central design question is how to allocate a small number of visible positions when the email contains only indirect evidence about a specific file.
+
+We investigate three questions. First, how often is the correct file already among the candidates available to the final model? Second, can a short description of the intended attachment, together with local evidence about the document, improve the first three suggestions? Third, how much of the time spent ranking files can be saved by preparing the index in advance?
+
+We treat a sent attachment as evidence of a past choice. Another version may have been equally appropriate, and in some situations no local document should be suggested. Our experiments measure the narrower problem of finding an observed choice when a file with that name exists in the index.
+
+\newpage
+\noindent\begin{tikzpicture}[x=.124in,y=.225in,font=\footnotesize]
+\foreach \x in {0,5,10,15,20,25}{
+  \draw[rulegray,thin] (\x,0)--(\x,5.8);
+  \node[below] at (\x,-.04) {\x};}
+\foreach \n/\y/\fillname in {6/4.33/steel,15/3.46/accent,9/1.5/steel,20/.63/accent}{
+ \fill[\fillname] (0,\y-.33) rectangle (\n,\y+.33);
+ \node[anchor=west,font=\footnotesize\bfseries] at (\n,\y) {\n};}
+\node[anchor=west,fill=white,inner sep=1pt] at (0,5.27) {\textbf{Body only}};
+\node[anchor=west,fill=white,inner sep=1pt] at (0,2.45) {\textbf{Subject and body}};
+\fill[steel] (1,-1.72) rectangle (2.2,-1.22);
+\node[anchor=west] at (2.4,-1.47) {Baseline};
+\fill[accent] (12,-1.72) rectangle (13.2,-1.22);
+\node[anchor=west] at (13.4,-1.47) {Revised};
+\end{tikzpicture}
+\fig{Top-three hits on 25 development emails. Each pair compares identical input text and the same file collection. The two conditions reuse the same messages.}
+\noindent
+We distinguish a \emph{candidate miss}, where the desired file never reaches the final model, from an \emph{ordering miss}, where the model sees the file but the user does not. On the original body-only replay, 16 of 19 misses occurred before reranking. On a separate synthetic challenge, the opposite pattern emerged. The correct file reached the reranker in 39 of 40 cases but appeared in the top three only 15 times.
+
+\lead{Contributions}We describe a local two-stage system, measure a change to candidate selection and final ranking under a fixed result budget, and evaluate the cost of repeated document processing. We release the application, a reproducible fictional benchmark, and aggregate results. Private correspondence and local documents are excluded.
+
+\section{Related work}
+Van Gysel et al.~\cite{reply} frame attachment recommendation as query formulation over prior email and use historical attachments to derive weak labels. Filely adopts the idea of evaluating against previous choices, but searches the user's local folders. The running application requires no server-side mailbox index. A newly created file can be eligible before it has ever been shared.
+
+The distinction between topical relevance and document identity shapes our comparison. We use standard lexical retrieval~\cite{bm25} and pretrained passage representations~\cite{bge} as a common starting point. We change the text supplied to these methods and which files receive a reserved place in the candidate set. This keeps the cost of the final neural comparison bounded.
+\clearpage
+
+\section{Methods}
+Let $q$ denote a draft and $D$ a snapshot of indexed files. The native client infers requested and excluded formats and forms an eligible set $E(q)\subseteq D$. The system produces an ordered list of up to three distinct files. Only the evaluation procedure observes the accepted target set $Y_q$.
+\subsection{Baseline retrieval and ranking}
+The native Swift stage scores words in filenames, folders and bounded text excerpts. It also considers file versions and modification dates. Up to ten native matches reserve places in a candidate pool of at most 30 files.
+
+The Python worker uses two complementary retrieval methods. BM25~\cite{bm25} scores lexical overlap with the filename repeated three times, using $k_1=1.2$ and $b=0.75$. BGE-small-en-v1.5~\cite{bge} embeds the query and passages locally. A passage contains the filename, extension, immediate folder and up to 180 words of text. Consecutive windows overlap by 30 words. We retain up to eight passages per file, with a metadata-only representation for empty excerpts.
+
+The dense score of a file is its largest passage cosine similarity. For the two top-30 lists, $L$ and $B$, reciprocal rank fusion~\cite{rrf} assigns
+\begin{equation}
+ F(d)=\sum_{R\in\{L,B\}:d\in R}
+       \frac{1}{60+\operatorname{rank}_{R}(d)} .
+\end{equation}
+Ranks start at one. The baseline appends this ordering to the native shortlist, removes duplicates in order and applies the 30-file limit. The MS MARCO MiniLM-L6-v2 cross-encoder~\cite{minilm} jointly scores the query with up to two dense-selected passages per file. Each file receives its maximum passage logit. The three highest-ranked files are returned. Scores are not calibrated probabilities.
+\subsection{Selecting the attachment request}
+The revised method identifies sentences containing cues such as “attached,” “enclosed,” or “I'm sending.” It uses the first two matching sentences, falling back to the full body if none match. If the selection has fewer than five words with no subject, it retains the body. An available subject is stripped of reply and forwarding prefixes and added to the selected text.
+
+An explicit attachment role in the body takes precedence over a conflicting subject. For example, an old thread about an invoice may now contain a request for a receipt. Simple negation rules suppress directly excluded roles. Format filtering is applied to the original draft and constrains every candidate source.
+
+For example, consider a draft with the subject “Invoice review” and the body “Thanks for checking. I've attached the hotel receipt for your records.” The focused query retains the second sentence and drops the conflicting subject. The receipt role then affects candidate selection independently of passage similarity.
+\newpage
+\subsection{Document-role evidence}
+Filely recognizes six document roles, namely r\'esum\'es, transcripts, offer letters, cover letters, invoices and receipts. The index normalizes case, accents and common filename separators. It excludes obvious templates, guides and examples from role matching. Document structure can supply information missing from filenames. Education and experience headings accompanied by skills, projects or leadership are evidence for a r\'esum\'e.
+
+For each requested role we consider up to six candidates. The ordering uses role strength, preference for portable documents, additional query terms in the filename, and penalties for numbered copies and longer names. An unresolved same-title format tie is left to the learned ranking. These rules are designed for English and can promote the wrong version.
+\subsection{Recent edits and final ordering}
+For common shareable formats, let $m_d$ denote a file's modification time and $t$ the query clock. The recent channel considers up to four files satisfying
+\begin{equation}
+ d\in E(q), \qquad 0\le t-m_d\le 3600\ \mathrm{s}.
+\end{equation}
+Unknown and future timestamps receive no credit in this channel. The worker reserves at most ten distinct IDs from recent and role candidates, then appends the native and fused lists. The final pool remains capped at 30. A recent file can be promoted if it is the newest eligible recent candidate, has term overlap with the focused request and matches any requested role. The strongest role candidate can also be promoted. No more than two such files precede the remaining MiniLM results. Every promoted file must have reached the reranker.
+\subsection{Reducing repeated computation}
+The original native scorer tokenizes eligible files on each request. A prepared index stores counts, term postings, document families and per-format statistics. Statistics are recombined over the eligible formats for each query. The index is rebuilt off the main thread when the file collection changes.
+
+When the ML worker is ready, Filely also omits an optional Apple sentence-embedding pass over the native shortlist. BGE and MiniLM still run. The native index and worker must correspond to the same revision. Standard search remains available during startup or after failure. No model parameters were updated in these experiments.
+
+\lead{Implementation}The worker builds the role index when it loads the same file records used for passage retrieval. At query time the client transmits the draft, format constraints, a shortlist of identifiers and the query clock to a local process. The model weights and document vectors are available on the Mac after setup. No hosted model is required for ranking.
+\clearpage
+
+\section{Evaluation protocol}
+\subsection{Private development sample}
+We replayed sent email against a frozen November 12, 2026 snapshot of 4,255 local files. Only 814 files had nonempty text excerpts. The collection yielded 7,030 passages and predates improvements to image, notebook and Office text extraction. The replay retained file and parent folder names but replaced full paths with opaque identifiers.
+
+A read-only search of the author's two Gmail accounts sampled 162 sent messages with common document attachments before November 12. We considered 129 messages with one document. Of these, 33 matched a unique local filename after case-insensitive normalization. Removing empty plain-text bodies left 25 messages in 24 threads with 16 distinct targets, all PDFs. One punctuation-only body remained. This selection conditions the experiment on the file being recoverable by name.
+
+We stripped detected quoted text and signatures. We supplied either the body alone or the subject followed by the body. The subject may be unavailable in an inline reply. Neither input contained a full target filename. Recipients, message identifiers and attachment metadata were withheld from ranking. All 25 examples informed system development.
+\subsection{Separate evaluation samples}
+We broadened the search across dates and formats to obtain nine further messages from nine threads with 13 distinct matching targets. No thread or target identifier overlapped with development. Eight messages had several attachments. Finding any matched target counted as a hit. We fixed the ranking policy before scoring this sample. A later safeguard for equal filename stems across formats left the candidate and promotion plans unchanged on all 34 messages.
+
+We also built 40 fictional requests. For each request we wrote one target and three plausible distractors. All 160 files competed on every query. The fixture includes artificial image descriptions and omits timestamps. It tests ranking under lexical distraction without requiring image recognition.
+\subsection{Metrics and controls}
+Let $R_k(q)$ be the first $k$ distinct results for message $q$ in a set $Q$. We measure
+\begin{equation}
+\mathrm{Hit@}k = \frac{1}{|Q|}\sum_{q\in Q} \mathbf{1}\{Y_q\cap R_k(q)\ne\emptyset\}.
+\end{equation}
+We give hit counts at $k=1$ and $3$ and count messages with a target anywhere in the candidate pool. Each pair uses identical input, the same prepared Swift lexical shortlist, format rules and model weights. The baseline uses the original worker from revision \link{https://github.com/jacobberko/Filely/tree/8831003}{8831003}. The revised worker uses send time as a proxy for picker time.
+\newpage
+\section{Results}
+\subsection{Candidate coverage and ranking}
+Table~\ref{tab:hits} gives paired results. With the subject and body, the top-three hit rate rose from 36\% to 80\%, an increase of 44 percentage points. The revised system gained 11 hits and lost none. With only the body, the rate rose from 24\% to 60\%, with nine gains and no losses.
+\tbl{Messages with a matching target at each stage. The separate sample accepts any matched attachment.}\label{tab:hits}
+{\small\noindent\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}llrrr@{}}
+\toprule
+Input & Policy & Pool & First & Top three\\
+\midrule
+\multicolumn{5}{@{}l}{\emph{Development sample ($n=25$)}}\\
+Body & Baseline & 9 & 4 & 6\\
+ & Revised & 20 & 13 & \textbf{15}\\
+Subject + body & Baseline & 10 & 6 & 9\\
+ & Revised & 21 & 15 & \textbf{20}\\
+\midrule
+\multicolumn{5}{@{}l}{\emph{Separate sample ($n=9$)}}\\
+Body & Baseline & 3 & 2 & 3\\
+ & Revised & 5 & 5 & \textbf{5}\\
+Subject + body & Baseline & 3 & 2 & 3\\
+ & Revised & 6 & 6 & \textbf{6}\\
+\bottomrule
+\end{tabular*}\par}\medskip
+\noindent
+With both inputs available, only one of 21 covered development targets fell below rank three. Four of the five remaining misses were therefore candidate misses. On the separate sample the same method recovered three additional choices. A simple list of the three most recently modified eligible files at send time already recovered five of nine. We report these results separately because the target sets differ.
+\subsection{Sensitivity to time and repeated files}
+The time of attachment is unknown. We therefore varied the clock for the new recent-file channel only, holding native timestamp features and the file snapshot fixed.
+\tbl{Top-three hits out of 25 under alternative assumptions about the recent-file channel.}\label{tab:clock}
+{\small\noindent\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrr@{}}
+\toprule
+Setting & Body & Subject + body\\
+\midrule
+Channel disabled & 10 & 16\\
+Five minutes before send & 11 & 17\\
+At send time & 15 & 20\\
+\bottomrule
+\end{tabular*}\par}\medskip
+\noindent
+A list based only on modification time fell from nine hits to two when the cutoff moved five minutes earlier. With the new channel disabled, the combined text and role changes still gained seven net hits over the subject-and-body baseline (Table~\ref{tab:clock}).
+
+Keeping only the newest message per target reduced the subject-and-body comparison to 6 versus 12 hits in 16. Body-only hits rose from 4 to 7. For the seven messages that also passed local size and modification-time checks, the respective changes were 2 to 6 and 1 to 4. Matching file size does not establish identical contents.
+\clearpage
+\subsection{Ordering on deliberately difficult requests}
+On the fictional benchmark, each method placed 39 of 40 targets in the candidate pool. Top-three hits rose from 15 to 18, while first-place hits rose from zero to one. Of 22 misses after the change, 21 were ordering errors. Recovering the last missing candidate could therefore add at most one hit if the other rankings stayed fixed.
+
+A request for a hotel receipt illustrates the problem. A travel policy might contain the phrase “attach the hotel receipt,” while a paid folio might contain only a stay date, charges and a zero balance. Keyword overlap favors the policy. A role rule based on the title may also fail when the folio has an uninformative filename. This example motivates a separate evaluation of document structure and version selection.
+\subsection{Warm ranking latency}
+Before introducing the new ranking rules, we ran two paired comparisons on one Apple silicon Mac. We used the same 25 body-only inputs and file collection. The worker ran BGE and MiniLM on CPU with four PyTorch threads. Each path received a warm-up query. We timed each input once per path and alternated which ran first. Each pair had its own baseline.
+
+The timer included Swift ranking, format selection, interprocess communication and model inference. It excluded indexing, model startup, draft capture, display and upload. Table~\ref{tab:time} reports the median and nearest-rank 95th percentile.
+\tbl{Warm ranking times in seconds. Both comparisons used the original ML worker.}\label{tab:time}
+{\small\noindent\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrr@{}}
+\toprule
+Native stage & Median & 95th percentile\\
+\midrule
+Original, pair A & 4.264 & 4.701\\
+Prepared index & 3.153 & 3.579\\
+\midrule
+Original, pair B & 4.328 & 4.889\\
+Prepared index + lexical shortlist & \textbf{1.123} & \textbf{1.378}\\
+\bottomrule
+\end{tabular*}\par}\medskip
+\noindent
+In pair B, preparing the index took 1.36 seconds once. Median native ranking time fell from 3.16 seconds to 6.35 milliseconds. The intermediate shortlist changed in 12 cases. All 25 final lists retained the same three identifiers in the same order, and all 25 queries were faster. Median time across both stages fell by 74.1\%. Pair A also preserved all 25 final lists.
+
+These timings isolate changes to the native stage. The later ranking policy deliberately changes the top three. Final-list agreement is therefore a check on the optimization experiment alone. We did not measure end-to-end interaction time for that policy, the memory cost of the prepared index or timing variation over repeated runs.
+
+
+\newpage
+\section{Discussion and limitations}
+Candidate coverage limited retrieval on the private replay. Ordering dominated the errors on the fictional benchmark. The intervention changes query selection, candidate allocation and ordering together. We cannot attribute the gain to any single change.
+
+\lead{Temporal validity}Eleven development targets had modification dates later than their corresponding messages. A file that could not earn a recency bonus could still be retrieved by its later name or contents. Varying one clock cannot reconstruct the original library.
+
+\lead{Selection and uncertainty}These messages came from one person, repeated targets and excluded missing or ambiguous filenames. The nine additional messages used an easier success rule. The observations are dependent. We report descriptive counts and cannot infer population accuracy or the probability of success in live use.
+
+\lead{Prospective study}With consent, record available files at picker opening and split by user and file family. Retain cancellations and missing targets. Compare with recent files alone on selection time, acceptance and errors.
+\section{Conclusion}
+With both subject and body available, Filely recovered 11 more past choices in the top three on 25 development messages. Seven net additional hits remained without the new recent-file channel. Distinguishing the requested file from a similarly worded alternative remains an open problem.
+
+\section*{Materials and disclosure}
+{\small\noindent The \link{https://github.com/jacobberko/Filely/tree/main/filer-ml/benchmarks/attachments}{public benchmark} includes fictional inputs, commands and aggregate counts. Private correspondence, filenames and vectors are withheld, so the historical replay cannot be reproduced from the release. This independent report has not been peer reviewed. AI tools assisted with implementation, evaluation design, analysis and writing.\par}
+{\small
+\begin{thebibliography}{9}
+\setlength{\itemsep}{2pt}\setlength{\parskip}{0pt}
+\bibitem{reply} C. Van Gysel, B. Mitra, M. Venanzi, R. Rosemarin, G. Kukla, P. Grudzien and N. Cancedda. 2017. \link{https://www.microsoft.com/en-us/research/publication/reply-proactive-recommendation-email-attachments/}{Reply With: Proactive Recommendation of Email Attachments}. In \emph{Proc. ACM CIKM}.
+\bibitem{bm25} S. Robertson and H. Zaragoza. 2009. \link{https://doi.org/10.1561/1500000019}{The Probabilistic Relevance Framework: BM25 and Beyond}. \emph{Foundations and Trends in Information Retrieval} 3(4), 333--389.
+\bibitem{bge} Beijing Academy of Artificial Intelligence. \link{https://huggingface.co/BAAI/bge-small-en-v1.5}{BGE-small-en-v1.5}. Model card and pretrained weights.
+\bibitem{rrf} G. V. Cormack, C. L. A. Clarke and S. B\"uttcher. 2009. \link{https://cormack.uwaterloo.ca/cormacksigir09-rrf.pdf}{Reciprocal Rank Fusion Outperforms Condorcet and Individual Rank Learning Methods}. In \emph{Proc. ACM SIGIR}.
+\bibitem{minilm} Sentence Transformers. \link{https://huggingface.co/cross-encoder/ms-marco-MiniLM-L6-v2}{MS MARCO MiniLM-L6-v2 cross-encoder}. Model card and pretrained weights.
+\end{thebibliography}}
+\end{document}
